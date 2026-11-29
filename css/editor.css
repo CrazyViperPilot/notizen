@@ -194,3 +194,5 @@
 .lp-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .lp-act { min-height: 40px; font-size: 15px; }
 .lp-del { color: var(--danger); }
+.lp-row.active .lp-label { font-weight: 700; color: var(--accent); }
+.lp-row.active { border-width: 2px; }
