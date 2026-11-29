@@ -41,10 +41,10 @@ export function createLayersPanel(parent, { onSelect, onAction, onClose = () => 
     type: 'button', className: 'btn lp-act', text, title: title || text, dataset: { action },
     onclick: () => onAction(action, info ? info.active : 0),
   });
-  const addBtn = btn('+ Neu', 'add', 'Neue leere Ebene über der aktiven');
-  const dupBtn = btn('Duplizieren', 'duplicate', 'Aktive Ebene mit ihrem Inhalt kopieren');
-  const renBtn = btn('Umbenennen', 'rename');
-  const delBtn = btn('Entfernen', 'remove', 'Aktive Ebene mit ihrem Inhalt entfernen');
+  const addBtn = btn('+', 'add', 'Neue leere Ebene über der aktiven');
+  const dupBtn = btn('⧉', 'duplicate', 'Aktive Ebene mit ihrem Inhalt kopieren');
+  const renBtn = btn('✎', 'rename', 'Umbenennen');
+  const delBtn = btn('🗑', 'remove', 'Aktive Ebene mit ihrem Inhalt entfernen');
   delBtn.classList.add('lp-del');
   const upBtn = btn('↑', 'up', 'Aktive Ebene nach vorne');
   const downBtn = btn('↓', 'down', 'Aktive Ebene nach hinten');

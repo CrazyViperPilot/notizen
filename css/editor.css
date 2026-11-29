@@ -204,3 +204,14 @@
 .lp-count { font-size: 11px; }
 .lp-actions { flex-direction: column; flex-wrap: nowrap; gap: 4px; }
 .lp-act { width: 100%; min-height: 36px; font-size: 14px; padding: 0 6px; }
+/* sehr schmal (64 px): Symbole statt Text, alles untereinander */
+.lp { width: 64px; padding: 4px; gap: 4px; }
+.lp-title { display: none; }
+.lp-head { justify-content: center; }
+.lp-close { min-width: 100%; min-height: 32px; }
+.lp-row { flex-direction: column; align-items: stretch; gap: 0; }
+.lp-eye { width: 100%; min-height: 30px; }
+.lp-name { min-height: 30px; padding: 2px; align-items: center; text-align: center; }
+.lp-label { font-size: 12px; }
+.lp-count { display: none; }
+.lp-act { min-height: 34px; font-size: 18px; padding: 0; }
