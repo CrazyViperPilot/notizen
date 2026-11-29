@@ -196,3 +196,11 @@
 .lp-del { color: var(--danger); }
 .lp-row.active .lp-label { font-weight: 700; color: var(--accent); }
 .lp-row.active { border-width: 2px; }
+/* schmales Panel: alles untereinander, damit daneben weitergemalt werden kann */
+.lp { width: 150px; padding: 6px; gap: 6px; }
+.lp-title { font-size: 15px; }
+.lp-eye { width: 32px; }
+.lp-label { font-size: 14px; }
+.lp-count { font-size: 11px; }
+.lp-actions { flex-direction: column; flex-wrap: nowrap; gap: 4px; }
+.lp-act { width: 100%; min-height: 36px; font-size: 14px; padding: 0 6px; }
