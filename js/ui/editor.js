@@ -12,6 +12,7 @@ import { createToolbar } from './toolbar.js';
 import { createRuler } from './ruler.js';
 import { createGeodreieck } from './geodreieck.js';
 import { createCompass } from './compass.js';
+import { createLayersPanel } from './layers-panel.js';
 import { h, toast, confirmDialog, dialog, menu, promptText } from './dom.js';
 import { serializeLearn } from '../ink/leitner.js';
 import { PEN_COLORS, PEN_COLOR_NAMES, HL_COLORS, HL_COLOR_NAMES } from '../config.js';
@@ -97,6 +98,7 @@ export async function mountEditor(el, { noteId }, ctx) {
     onRuler: () => { ruler.toggle(); toolbar.setRuler(ruler.isVisible()); },
     onGeo: () => { geo.toggle(); toolbar.setGeo(geo.isVisible()); },
     onCompass: () => { compass.toggle(); toolbar.setCompass(compass.isVisible()); },
+    onLayers: () => (layersPanel.isOpen() ? closeLayers() : openLayers()),
   });
   const holder = h('div', { className: 'ed-surface' });
   const hint = h('div', { className: 'ed-hint', role: 'status', hidden: true, text: 'Seite wird geladen…' });
@@ -122,6 +124,52 @@ export async function mountEditor(el, { noteId }, ctx) {
     h('button', { type: 'button', className: 'btn primary', text: 'Fertig', onclick: () => stopQuiz() }));
   const measureEl = h('div', { className: 'ed-measure', 'aria-live': 'off', hidden: true });
   el.replaceChildren(toolbar.el, h('div', { className: 'ed-body' }, holder, hint, quizBar, measureEl));
+
+  // ───── Ebenen der aktuellen Seite (Panel rechts oben, surface.layerAction) ─────
+  const layersPanel = createLayersPanel(el.querySelector('.ed-body'), {
+    onSelect: (i) => { surface.setActiveLayer(i); refreshLayers(); },
+    onAction: (action, i) => layerAction(action, i),
+    onClose: () => closeLayers(),
+  });
+
+  function openLayers() {
+    layersPanel.open();
+    refreshLayers();
+  }
+
+  function closeLayers() {
+    layersPanel.close();
+    refreshLayers();
+  }
+
+  function refreshLayers() {
+    const info = surface.layerInfo();
+    toolbar.setLayers(layersPanel.isOpen(), info ? info.layers.length : 1);
+    if (layersPanel.isOpen()) layersPanel.render(info, { loading: !!info && unloaded.has(info.pageId) });
+  }
+
+  async function layerAction(action, i) {
+    const info = surface.layerInfo();
+    if (!info || unloaded.has(info.pageId)) { toast('Die Seite wird noch geladen.'); return; }
+    const l = info.layers[i];
+    if (!l) return;
+    if (action === 'add' && info.layers.length >= info.max) { toast(`Höchstens ${info.max} Ebenen pro Seite`); return; }
+    if (action === 'rename') {
+      const name = await promptText({ title: 'Ebene umbenennen', label: 'Name', value: l.name, okLabel: 'Speichern', maxLength: 40 });
+      if (name === null || name === undefined || !name.trim()) return;
+      surface.layerAction('rename', i, name);
+    } else if (action === 'remove') {
+      if (l.count > 0 && !(await confirmDialog({
+        title: 'Ebene entfernen?',
+        message: `„${l.name}“ mit allem, was darauf steht, entfernen? (Rückgängig mit ↶)`,
+        okLabel: 'Entfernen', danger: true,
+      }))) return;
+      surface.layerAction('remove', i);
+    } else {
+      surface.layerAction(action, i);
+    }
+    refreshLayers();
+  }
 
   // ───── lasso selection: action bar above the selection ─────
   const selBar = h('div', { className: 'sel-bar', role: 'toolbar', 'aria-label': 'Auswahl', hidden: true });
@@ -326,12 +374,17 @@ export async function mountEditor(el, { noteId }, ctx) {
 
   // ───── surface → model ─────
   surface.addEventListener('strokes', (e) => {
-    const { pageId, strokes } = e.detail;
+    const { pageId, strokes, layers } = e.detail;
     if (unloaded.has(pageId)) { drafts.set(pageId, strokes); return; }
-    track(model.saveStrokes(pageId, strokes));
+    track(model.saveStrokes(pageId, strokes, layers));
   });
 
-  surface.addEventListener('pagechange', () => refreshPageInfo());
+  surface.addEventListener('pagechange', () => { refreshPageInfo(); refreshLayers(); });
+  surface.addEventListener('layers', (e) => {
+    refreshLayers();
+    if (e.detail && e.detail.shown) toast(`„${e.detail.shown}“ wieder eingeblendet`, { ms: 1600 });
+  });
+  surface.addEventListener('history', () => refreshLayers());
   surface.addEventListener('strokes', () => updateQuizCount()); // ticks while quizzing update the counter
   surface.addEventListener('history', (e) => toolbar.setHistory(e.detail.canUndo, e.detail.canRedo));
 
@@ -409,11 +462,13 @@ export async function mountEditor(el, { noteId }, ctx) {
       over: showCorrections ? corrections.get(p.id) || '' : '',
       covers: model.pageMeta(p).covers || [],
       learn: model.pageMeta(p).learn || null,
+      layers: model.pageMeta(p).layers || null,
     }));
     // keepView: the surface keeps unsaved local changes itself.
     surface.setPages(view, { keepView: !initial });
     hint.hidden = unloaded.size === 0;
     refreshPageInfo();
+    refreshLayers();
   }
 
   function scheduleReload() {
@@ -700,6 +755,7 @@ export async function mountEditor(el, { noteId }, ctx) {
     ruler.destroy();
     geo.destroy();
     compass.destroy();
+    layersPanel.destroy();
     toolbar.destroy();
     surface.destroy();
     el.replaceChildren(h('div', { style: { padding: '24px' } },
@@ -718,6 +774,7 @@ export async function mountEditor(el, { noteId }, ctx) {
     ruler.destroy();
     geo.destroy();
     compass.destroy();
+    layersPanel.destroy();
     toolbar.destroy();
     surface.destroy();
     el.replaceChildren();

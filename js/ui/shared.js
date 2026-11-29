@@ -4,6 +4,8 @@
 import { api, ApiError } from '../api.js';
 import { h, toast, relTime } from './dom.js';
 import { createSurface } from '../ink/surface.js';
+import { encodeStrokes } from '../ink/codec.js';
+import { pageStrokes } from '../ink/layers.js';
 
 const ID_RE = /^[0-9a-f-]{36}$/;            // wie der Router in app.js
 const OFFLINE_HINT = 'Offline – zuletzt geladener Stand';
@@ -226,7 +228,7 @@ export async function mountSharedNote(el, { noteId }, ctx) {
   /** Seiten für die Fläche: lesen = Seite + eigene Korrektur obenauf; korrigieren = Korrektur editierbar, Seite darunter. */
   function viewPages() {
     return pages.map((p) => (reviewing
-      ? { ...p, strokes: corr.get(p.id) || '[]', under: p.strokes }
+      ? { ...p, strokes: corr.get(p.id) || '[]', layers: null, under: encodeStrokes(pageStrokes(p)) }
       : { ...p, over: corr.get(p.id) || '' }));
   }
 

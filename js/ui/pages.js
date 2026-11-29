@@ -4,7 +4,7 @@
 // Benutzertexte nur über textContent bzw. Attribute (kein innerHTML).
 
 import { pageDims } from '../config.js';
-import { decodeStrokes } from '../ink/codec.js';
+import { pageStrokes } from '../ink/layers.js';
 import { drawPage, setPageTransform } from '../ink/render.js';
 import { h, menu, confirmDialog, toast } from './dom.js';
 
@@ -36,7 +36,7 @@ function paintPage(canvas, page, img) {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   setPageTransform(ctx, scale);
   // strokes === null: Die Striche sind noch nicht geladen, dann zeigt die Miniatur nur das Papier.
-  const strokes = typeof page.strokes === 'string' ? decodeStrokes(page.strokes) : [];
+  const strokes = pageStrokes(page);   // sichtbare Ebenen, in Ebenen-Reihenfolge
   drawPage(ctx, page, strokes, scale, null, img);
 }
 

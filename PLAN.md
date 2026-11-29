@@ -165,3 +165,12 @@ Verbindlich: ARCHITEKTUR Abschnitt 14. **Stand: P37–P49 erledigt.**
 | P47 | Korrektur-UI (Teilen-Dialog, geteilte Ansicht, Editor) | Opus |
 | P48 | PDF: Lesezeichen, Seitenzahlen, Korrekturen; CI-Job veraPDF | Opus |
 | P49 | E2E `features.e2e.mjs`, Anpassung bestehender E2E, Doku, Release v16 | Opus |
+
+---
+
+# Runde 6 (Nov 2026): Ebenen
+Verbindlich: ARCHITEKTUR Abschnitt 15. **Stand: P50 erledigt.**
+
+| Paket | Inhalt | Wer |
+|---|---|---|
+| P50 | Ebenen pro Seite (`ink/layers.js`, Surface, `ui/layers-panel.js`, Model, Miniatur/PDF/Präsentation/Geteilt), Tests `layers.test.mjs`, E2E `layers.e2e.mjs`, Release v18 | Claude Code |

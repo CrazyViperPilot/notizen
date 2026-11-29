@@ -1,6 +1,7 @@
 // Stroke (de)serialization. Wire/storage format (docs/ARCHITEKTUR.md 3.3):
-//   [{"i":"k3x9a1b2","t":"p","c":0,"w":1,"p":[x0,y0,p0, dx1,dy1,dp1, …]}]   c = Farbindex oder "#rrggbb"
-// In memory: {id, type: 'p'|'h'|'b' (Stift, Textmarker, Bleistift), color, width, pts: Int32Array (x,y,p absolute)}.
+//   [{"i":"k3x9a1b2","t":"p","c":0,"w":1,"l":"ab12cd34","p":[x0,y0,p0, dx1,dy1,dp1, …]}]   c = Farbindex oder "#rrggbb",
+//   l = Ebene (optional, ink/layers.js)
+// In memory: {id, type: 'p'|'h'|'b' (Stift, Textmarker, Bleistift), color, width, layer?, pts: Int32Array (x,y,p absolute)}.
 
 import { isHexColor } from '../config.js';
 
@@ -18,7 +19,10 @@ export function encodeStroke(s) {
   const pts = s.pts;
   const d = new Array(pts.length);
   for (let i = 0; i < pts.length; i++) d[i] = i < 3 ? pts[i] : pts[i] - pts[i - 3];
-  return { i: s.id, t: s.type, c: s.color, w: s.type === 'h' ? 0 : s.width, p: d };
+  const o = { i: s.id, t: s.type, c: s.color, w: s.type === 'h' ? 0 : s.width };
+  if (s.layer) o.l = s.layer;
+  o.p = d;
+  return o;
 }
 
 export function encodeStrokes(strokes) {
@@ -46,13 +50,15 @@ export function decodeStrokes(str) {
       pts[i] = i < 3 ? v : pts[i - 3] + v;
     }
     if (!ok) continue;
-    out.push({
+    const s = {
       id: typeof o.i === 'string' && o.i ? o.i : strokeId(),
       type,
       color: isHexColor(o.c) ? o.c.toLowerCase() : Number.isInteger(o.c) && o.c >= 0 ? o.c : 0,
       width: type === 'h' ? 0 : (Number.isInteger(o.w) && o.w >= 0 && o.w <= 2 ? o.w : 1),
       pts,
-    });
+    };
+    if (typeof o.l === 'string' && /^[a-z0-9]{1,16}$/.test(o.l)) s.layer = o.l;
+    out.push(s);
   }
   return out;
 }

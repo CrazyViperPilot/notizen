@@ -207,7 +207,7 @@ export function hitTestSegment(stroke, ax, ay, bx, by, r) {
 /**
  * Teil-Radierer (ARCHITEKTUR 10.3). Eraser = Kapsel um (ax,ay)-(bx,by) mit Radius r.
  * Returns null if no point of the stroke is touched. Otherwise the remaining runs of untouched points as new strokes
- * (new ids, same type/color/width; runs with fewer than 2 points are dropped). Empty array if everything was erased.
+ * (new ids, same type/color/width/layer; runs with fewer than 2 points are dropped). Empty array if everything was erased.
  * The stroke is densified first (interpolated points, spacing <= r/2, but at least 1 unit) so that thinly sampled
  * strokes split cleanly. Points are only tested against r, not against the pen width.
  */
@@ -266,13 +266,15 @@ export function eraseSplit(stroke, ax, ay, bx, by, r) {
       let id = strokeId();
       while (used.indexOf(id) !== -1) id = strokeId();
       used.push(id);
-      out.push({
+      const piece = {
         id,
         type: stroke.type,
         color: stroke.color,
         width: stroke.width,
         pts: dense.slice(i * 3, j * 3),
-      });
+      };
+      if (stroke.layer) piece.layer = stroke.layer;
+      out.push(piece);
     }
     i = j;
   }

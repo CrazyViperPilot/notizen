@@ -14,6 +14,7 @@ import { pageDims, sizeOf, HL_WIDTH, HL_ALPHA, PENCIL_ALPHA, PAPER_STYLE, penCol
 import { paperGeometry } from '../ink/paper.js';
 import { penShapes } from '../ink/stroke.js';
 import { decodeStrokes } from '../ink/codec.js';
+import { pageStrokes } from '../ink/layers.js';
 import { imageRect } from '../ink/render.js';
 
 const K = 72 / 254;          // 0,1 mm → pt
@@ -156,7 +157,7 @@ function describePage(p, img = null) {
   const size = sizeOf(p);
   const paper = p && typeof p.paper === 'string' ? p.paper : 'blank';
   let strokes = [];
-  if (p && typeof p.strokes === 'string') strokes = decodeStrokes(p.strokes);
+  if (p && typeof p.strokes === 'string') strokes = pageStrokes(p);   // ausgeblendete Ebenen werden nicht gedruckt
   else if (p && Array.isArray(p.strokes)) strokes = p.strokes;
   // Korrekturen anderer (p.over, Strich-String) liegen über der eigenen Schrift
   if (p && typeof p.over === 'string' && p.over) strokes = [...strokes, ...decodeStrokes(p.over)];

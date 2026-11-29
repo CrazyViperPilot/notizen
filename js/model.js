@@ -262,6 +262,9 @@ export async function duplicatePage(pageId) {
   if (!p || typeof p.strokes !== 'string') return null;
   const pos = await posAfter(p.note_id, pageId);
   const copy = { ...newPage(p.note_id, pos, p.paper, p.orient, Date.now(), p.size), bg: p.bg || null, strokes: p.strokes, bytes: p.strokes.length };
+  // Ebenen gehören zum Inhalt und werden mitkopiert (Lesezeichen, Lernstand, Abdeckungen nicht)
+  const layers = pageMeta(p).layers;
+  if (Array.isArray(layers) && layers.length) copy.meta = JSON.stringify({ layers });
   const r = await write('page', copy, { touch: false });
   await touchNote(p.note_id, true);
   return r;
@@ -402,10 +405,22 @@ export async function setPaper(id, paper, orient, size, { scale = false } = {}) 
   return write('page', { ...p, paper, orient: o, size: sz, strokes, bytes: strokes.length, meta: meta === undefined ? null : meta });
 }
 
-export async function saveStrokes(pageId, strokes) {
+/**
+ * Saves the strokes of a page. layers (optional): meta.layers in storage form (ink/layers.js) or null (page without
+ * layers); undefined leaves meta untouched. Strokes and layers are written together (one row write).
+ */
+export async function saveStrokes(pageId, strokes, layers) {
   const p = await getPage(pageId);
-  if (!p || p.strokes === strokes) return p;
-  const r = await write('page', { ...p, strokes, bytes: strokes.length, need: 0 });
+  if (!p) return p;
+  let meta = p.meta || null;
+  if (layers !== undefined) {
+    const m = pageMeta(p);
+    if (Array.isArray(layers) && layers.length) m.layers = layers; else delete m.layers;
+    meta = Object.keys(m).length ? JSON.stringify(m) : null;
+    if (meta && meta.length > 32000) throw new Error('Seiten-Daten zu groß');
+  }
+  if (p.strokes === strokes && (p.meta || null) === meta) return p;
+  const r = await write('page', { ...p, strokes, bytes: strokes.length, need: 0, meta });
   await touchNote(p.note_id, false);
   return r;
 }
@@ -529,7 +544,7 @@ export function scaleStrokes(str, f) {
   return encodeStrokes(list);
 }
 
-/** Parsed meta of a page row: {label?, learn?, covers?}; anything broken → {}. */
+/** Parsed meta of a page row: {label?, learn?, covers?, layers?}; anything broken → {}. */
 export function pageMeta(page) {
   if (!page || typeof page.meta !== 'string' || !page.meta) return {};
   try {

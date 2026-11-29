@@ -16,6 +16,7 @@ import { Smoother, SMOOTHING, normPressure, pencilP, altitudeOf, hitTest, hitTes
 import { drawPage, drawPen, drawInk, drawHighlighter, setPageTransform } from './render.js';
 import { PENCIL_ALPHA } from '../config.js';
 import { vocabLayout } from './paper.js';
+import { cleanLayers, serializeLayers, visibleStrokes, layerIndex, layersOfMeta, cleanName, MAX_LAYERS } from './layers.js';
 import { cleanLearn, answer as learnAnswer, pickNext, stats as learnStats, boxOf, isDue as isDueEntry, BOXES } from './leitner.js';
 
 const MAX_PAGE_CSS = 1100;      // max page width at zoom 1 (desktop)
@@ -34,9 +35,13 @@ export function penEraser(e) {
 
 /** Snapshot of a stroke (points copied) for undo entries that replace a whole page content. */
 function snap(s) {
-  return { id: s.id, type: s.type, color: s.color, width: s.width, pts: Int32Array.from(s.pts) };
+  const c = { id: s.id, type: s.type, color: s.color, width: s.width, pts: Int32Array.from(s.pts) };
+  if (s.layer) c.layer = s.layer;
+  return c;
 }
 const restore = (s) => snap(s);
+const copyLayers = (list) => (list ? list.map((l) => ({ ...l })) : null);
+const layersKey = (list) => JSON.stringify(serializeLayers(list));
 
 /** Point in polygon (flat [x,y,…]), even-odd rule. */
 function inPolygon(poly, x, y) {
@@ -92,6 +97,7 @@ class Surface extends EventTarget {
     this.renderQueue = new Set();
     this.currentId = null;
     this.saveTimers = new Map();
+    this.activeLayer = new Map(); // pageId → id der Ebene, auf der gezeichnet wird (nur dieses Gerät)
     this._raf = 0;
     this._detailTimer = 0;
     this.detailState = null;    // {z, ox, oy} the detail canvas was rendered with
@@ -106,7 +112,10 @@ class Surface extends EventTarget {
 
   // ───────────────────────── public API ─────────────────────────
 
-  /** pages: [{id, paper, orient, strokes: string}] in display order. keepView keeps zoom/scroll. */
+  /**
+   * pages: [{id, paper, orient, strokes: string, layers?: meta.layers | meta?: string}] in display order.
+   * keepView keeps zoom/scroll.
+   */
   setPages(pages, { keepView = false } = {}) {
     const old = this.byId;
     const anchor = keepView ? this._anchor() : null;
@@ -115,13 +124,16 @@ class Surface extends EventTarget {
     for (const row of pages) {
       let P = old.get(row.id);
       const raw = typeof row.strokes === 'string' ? row.strokes : '[]';
+      // Ebenen (ink/layers.js): row.layers in Speicherform, sonst aus row.meta (Admin, Geteilt)
+      const layers = row.layers !== undefined ? cleanLayers(row.layers) : layersOfMeta(row.meta);
+      const lkey = layersKey(layers);
       if (!P) {
-        P = { id: row.id, strokes: decodeStrokes(raw), raw, div: null, canvas: null, rendered: false };
-      } else if (raw !== P.raw && !this.saveTimers.has(P.id)) {
+        P = { id: row.id, strokes: decodeStrokes(raw), raw, layers, layersRaw: lkey, div: null, canvas: null, rendered: false };
+      } else if ((raw !== P.raw || lkey !== P.layersRaw) && !this.saveTimers.has(P.id)) {
         // Changed elsewhere (sync). Local undo steps and a selection on this page no longer apply.
         if (this.sel && this.sel.P === P) this.clearSelection();
-        P.strokes = decodeStrokes(raw);
-        P.raw = raw;
+        if (raw !== P.raw) { P.strokes = decodeStrokes(raw); P.raw = raw; }
+        if (lkey !== P.layersRaw) { P.layers = layers; P.layersRaw = lkey; this._emitLayers(P); }
         this._dropHistory(P.id);
         P.rendered = false;
       }
@@ -157,7 +169,7 @@ class Surface extends EventTarget {
   /** Replace one page (e.g. after sync). */
   updatePage(row) {
     if (!this.byId.has(row.id)) return;
-    this.setPages(this.pages.map((P) => (P.id === row.id ? row : { id: P.id, paper: P.paper, orient: P.orient, size: P.size, bg: P.bg, strokes: P.raw, under: P.underRaw, over: P.overRaw, covers: P.areas, learn: P.learn })), { keepView: true });
+    this.setPages(this.pages.map((P) => (P.id === row.id ? row : { id: P.id, paper: P.paper, orient: P.orient, size: P.size, bg: P.bg, strokes: P.raw, layers: serializeLayers(P.layers), under: P.underRaw, over: P.overRaw, covers: P.areas, learn: P.learn })), { keepView: true });
   }
 
   setTool(tool) {
@@ -242,7 +254,9 @@ class Surface extends EventTarget {
       const pts = Int32Array.from(c.pts, (v, i) => (i % 3 === 0 ? v + ox : i % 3 === 1 ? v + oy : v));
       if (pts.some((v) => !Number.isFinite(v))) continue;
       const color = isHexColor(c.color) ? c.color.toLowerCase() : (Number.isInteger(c.color) ? c.color : 0);
-      added.push({ id: strokeId(), type: c.type, color, width: Number.isInteger(c.width) ? c.width : 1, pts });
+      const st = { id: strokeId(), type: c.type, color, width: Number.isInteger(c.width) ? c.width : 1, pts };
+      if (P.layers) st.layer = P.layers[this._activeIdx(P)].id;
+      added.push(st);
     }
     if (!added.length) return false;
     this.clearSelection();
@@ -331,6 +345,7 @@ class Surface extends EventTarget {
     // Häkchen erst, wenn die Vokabel im letzten Fach angekommen ist (sicher gekonnt).
     if (knew && boxOf(q.P.learn, q.row) >= BOXES && !this._vocabRows(q.P).known[q.row]) {
       const stroke = this._tickStroke(q.P, q.row);
+      if (q.P.layers) stroke.layer = q.P.layers[this._activeIdx(q.P)].id;
       q.P.strokes.push(stroke);
       this._drawCommitted(q.P, stroke);
       this._pageChanged(q.P, false);
@@ -409,6 +424,7 @@ class Surface extends EventTarget {
     const P = this.byId.get(e.pageId);
     if (P) {
       if (e.type === 'add') P.strokes = P.strokes.filter((s) => s !== e.stroke);
+      else if (e.type === 'layers') this._applyLayerState(P, e.before);
       else if (e.type === 'replace') P.strokes = e.before.map(restore);
       else for (const it of [...e.items].sort((a, b) => a.index - b.index)) P.strokes.splice(it.index, 0, it.stroke);
       this._pageChanged(P, true);
@@ -424,12 +440,110 @@ class Surface extends EventTarget {
     const P = this.byId.get(e.pageId);
     if (P) {
       if (e.type === 'add') P.strokes.push(e.stroke);
+      else if (e.type === 'layers') this._applyLayerState(P, e.after);
       else if (e.type === 'replace') P.strokes = e.after.map(restore);
       else { const gone = new Set(e.items.map((i) => i.stroke)); P.strokes = P.strokes.filter((s) => !gone.has(s)); }
       this._pageChanged(P, true);
     }
     this.history.push(e);
     this._emitHistory();
+  }
+
+  // ───── Ebenen (public) ─────
+
+  /**
+   * Ebenen der aktuellen Seite: {pageId, active, max, layers: [{id, name, hidden, count, active}]} (unten zuerst)
+   * oder null. Seiten ohne Ebenen melden eine Ebene „Ebene 1“ mit id null.
+   */
+  layerInfo() {
+    const P = this.byId.get(this.currentId) || this.pages[0];
+    if (!P) return null;
+    const layers = P.layers || [{ id: null, name: 'Ebene 1', hidden: false }];
+    const counts = new Array(layers.length).fill(0);
+    for (const s of P.strokes) counts[layerIndex(s, P.layers)]++;
+    const a = this._activeIdx(P);
+    return {
+      pageId: P.id, active: a, max: MAX_LAYERS,
+      layers: layers.map((l, i) => ({ id: l.id, name: l.name, hidden: !!l.hidden, count: counts[i], active: i === a })),
+    };
+  }
+
+  /** Ebene (Index, unten = 0) der aktuellen Seite zum Zeichnen wählen. */
+  setActiveLayer(index) {
+    const P = this.byId.get(this.currentId) || this.pages[0];
+    if (!P || !P.layers || !P.layers[index]) return;
+    if (this._activeIdx(P) === index) return;
+    this.clearSelection();
+    this.activeLayer.set(P.id, P.layers[index].id);
+    this._emitLayers(P);
+  }
+
+  /**
+   * Ebenen-Aktion auf der aktuellen Seite: 'add' (neue leere Ebene über der aktiven), 'duplicate' (index), 'remove'
+   * (index, mit allen Strichen), 'toggle' (index: ein-/ausblenden), 'rename' (index, value), 'up' | 'down' (index).
+   * Alles außer Ein-/Ausblenden lässt sich rückgängig machen. Gibt false zurück, wenn nichts geändert wurde.
+   */
+  layerAction(action, index, value) {
+    if (this.readOnly) return false;
+    const P = this.byId.get(this.currentId) || this.pages[0];
+    if (!P) return false;
+    const before = { strokes: P.strokes.map(snap), layers: copyLayers(P.layers), active: P.layers ? P.layers[this._activeIdx(P)].id : null };
+    const had = !!P.layers;
+    this._ensureLayers(P);
+    const L = P.layers;
+    const i = Number.isInteger(index) ? index : this._activeIdx(P);
+    let undoable = true;
+    let active = null;
+    if (action === 'add') {
+      if (L.length >= MAX_LAYERS) return this._undoEnsure(P, had);
+      const id = this._newLayerId(P);
+      const at = this._activeIdx(P) + 1;
+      L.splice(at, 0, { id, name: this._nextLayerName(P), hidden: false });
+      active = id;
+    } else if (action === 'duplicate') {
+      if (!L[i] || L.length >= MAX_LAYERS) return this._undoEnsure(P, had);
+      const src = L[i];
+      const id = this._newLayerId(P);
+      L.splice(i + 1, 0, { id, name: cleanName(src.name.slice(0, 33) + ' Kopie'), hidden: false });
+      const copies = [];
+      for (const s of P.strokes) {
+        if (s.layer !== src.id) continue;   // nach _ensureLayers hat jeder Strich eine gültige Ebene
+        const c = snap(s);
+        c.id = strokeId();
+        c.layer = id;
+        copies.push(c);
+      }
+      P.strokes.push(...copies);
+      active = id;
+    } else if (action === 'remove') {
+      if (!L[i] || L.length <= 1) return this._undoEnsure(P, had);
+      const wasActive = this._activeIdx(P) === i;
+      P.strokes = P.strokes.filter((s) => layerIndex(s, L) !== i);
+      L.splice(i, 1);
+      if (wasActive) active = L[Math.max(0, i - 1)].id;
+    } else if (action === 'toggle') {
+      if (!L[i]) return this._undoEnsure(P, had);
+      L[i].hidden = !L[i].hidden;
+      undoable = false;
+    } else if (action === 'rename') {
+      if (!L[i]) return this._undoEnsure(P, had);
+      const name = cleanName(value, L[i].name);
+      if (name === L[i].name) return this._undoEnsure(P, had);
+      L[i].name = name;
+    } else if (action === 'up' || action === 'down') {
+      const j = action === 'up' ? i + 1 : i - 1;
+      if (!L[i] || !L[j]) return this._undoEnsure(P, had);
+      [L[i], L[j]] = [L[j], L[i]];
+    } else return this._undoEnsure(P, had);
+    if (active) this.activeLayer.set(P.id, active);
+    this.clearSelection();
+    if (undoable) {
+      const after = { strokes: P.strokes.map(snap), layers: copyLayers(P.layers), active: P.layers[this._activeIdx(P)].id };
+      this._pushHistory({ type: 'layers', pageId: P.id, before, after });
+    }
+    this._pageChanged(P, true);
+    this._emitLayers(P);
+    return true;
   }
 
   canUndo() { return this.history.length > 0; }
@@ -782,6 +896,7 @@ class Surface extends EventTarget {
       const poly = L.path;
       if (poly.length < 6) { this.clearSelection(); return; }
       const hit = d.P.strokes.filter((s) => {
+        if (!this._editable(d.P, s)) return false;
         let inside = 0;
         const n = s.pts.length / 3;
         for (let i = 0; i < s.pts.length; i += 3) if (inPolygon(poly, s.pts[i], s.pts[i + 1])) inside++;
@@ -841,6 +956,7 @@ class Surface extends EventTarget {
     const tickX = L.right[1];
     const top = n ? L.rows[0][0] : 0, step = n ? L.rows[0][1] - L.rows[0][0] : 1;
     for (const s of P.strokes) {
+      if (!this._visibleStroke(P, s)) continue;
       const p = s.pts;
       for (let k = 0; k < p.length; k += 3) {
         const x = p[k], y = p[k + 1];
@@ -976,10 +1092,70 @@ class Surface extends EventTarget {
     this.renderQueue.delete(P);
   }
 
-  /** Strokes to draw: foreign layer below, own strokes, foreign layer above (corrections). */
+  /** Strokes to draw: foreign layer below, own visible strokes (by layer), foreign layer above (corrections). */
   _layers(P) {
-    if (!(P.under && P.under.length) && !(P.over && P.over.length)) return P.strokes;
-    return [...(P.under || []), ...P.strokes, ...(P.over || [])];
+    const own = visibleStrokes(P.strokes, P.layers);
+    if (!(P.under && P.under.length) && !(P.over && P.over.length)) return own;
+    return [...(P.under || []), ...own, ...(P.over || [])];
+  }
+
+  // ───── Ebenen (intern) ─────
+
+  /** Index der Ebene, auf der gezeichnet wird (ohne gültige Wahl: die oberste). */
+  _activeIdx(P) {
+    if (!P.layers) return 0;
+    const id = this.activeLayer.get(P.id);
+    const i = P.layers.findIndex((l) => l.id === id);
+    return i < 0 ? P.layers.length - 1 : i;
+  }
+
+  /** Strich sichtbar (seine Ebene ist nicht ausgeblendet)? */
+  _visibleStroke(P, s) {
+    return !P.layers || !P.layers[layerIndex(s, P.layers)].hidden;
+  }
+
+  /** Radierer und Lasso wirken nur auf die aktive, sichtbare Ebene. */
+  _editable(P, s) {
+    if (!P.layers) return true;
+    const i = layerIndex(s, P.layers);
+    return i === this._activeIdx(P) && !P.layers[i].hidden;
+  }
+
+  /** Legt beim ersten Gebrauch die Ebenenliste an (eine Ebene „Ebene 1“) und ordnet ihr alle Striche zu. */
+  _ensureLayers(P) {
+    if (!P.layers) P.layers = [{ id: this._newLayerId(P), name: 'Ebene 1', hidden: false }];
+    for (const s of P.strokes) s.layer = P.layers[layerIndex(s, P.layers)].id;
+  }
+
+  /** Nimmt _ensureLayers zurück, wenn eine Aktion nichts geändert hat. */
+  _undoEnsure(P, had) {
+    if (!had) { P.layers = null; for (const s of P.strokes) delete s.layer; }
+    return false;
+  }
+
+  _newLayerId(P) {
+    let id;
+    do id = strokeId(); while (P.layers && P.layers.some((l) => l.id === id));
+    return id;
+  }
+
+  _nextLayerName(P) {
+    const names = new Set((P.layers || []).map((l) => l.name));
+    let n = (P.layers || []).length + 1;
+    while (names.has('Ebene ' + n)) n++;
+    return 'Ebene ' + n;
+  }
+
+  /** Zustand aus einem Undo-Eintrag ('layers') übernehmen. */
+  _applyLayerState(P, st) {
+    P.strokes = st.strokes.map(restore);
+    P.layers = copyLayers(st.layers);
+    if (st.active) this.activeLayer.set(P.id, st.active); else this.activeLayer.delete(P.id);
+    this._emitLayers(P);
+  }
+
+  _emitLayers(P) {
+    this.dispatchEvent(new CustomEvent('layers', { detail: { pageId: P.id } }));
   }
 
   _renderBase(P) {
@@ -1032,6 +1208,12 @@ class Surface extends EventTarget {
   /** Draws one finished stroke onto the base canvas (and the detail canvas) without a full re-render. */
   _drawCommitted(P, stroke) {
     if (stroke.type === 'h') { P.rendered = false; return; } // highlighter must stay below the ink: full re-render
+    if (P.layers && P.layers.length > 1) {
+      // Nicht auf der obersten sichtbaren Ebene: Darüberliegendes muss obenauf bleiben → ganz neu zeichnen
+      let top = P.layers.length - 1;
+      while (top > 0 && P.layers[top].hidden) top--;
+      if (layerIndex(stroke, P.layers) !== top) { P.rendered = false; return; }
+    }
     if (P.canvas && P.rendered) {
       const ctx = P.canvas.getContext('2d');
       setPageTransform(ctx, P.scale);
@@ -1094,7 +1276,9 @@ class Surface extends EventTarget {
     const P = this.byId.get(id);
     if (!P) return;
     P.raw = encodeStrokes(P.strokes);
-    this.dispatchEvent(new CustomEvent('strokes', { detail: { pageId: id, strokes: P.raw } }));
+    P.layersRaw = layersKey(P.layers);
+    // layers: meta.layers in Speicherform (null = Seite ohne Ebenen); wird zusammen mit den Strichen gespeichert
+    this.dispatchEvent(new CustomEvent('strokes', { detail: { pageId: id, strokes: P.raw, layers: serializeLayers(P.layers) } }));
   }
 
   _pushHistory(e) {
@@ -1201,8 +1385,9 @@ class Surface extends EventTarget {
     const r = 14 / (this.z * this.k);
     const strokes = hit.P.strokes;
     let found = null;
-    for (let i = strokes.length - 1; i >= 0 && !found; i--) if (strokes[i].type !== 'h' && hitTest(strokes[i], hit.ux, hit.uy, r)) found = strokes[i];
-    for (let i = strokes.length - 1; i >= 0 && !found; i--) if (strokes[i].type === 'h' && hitTest(strokes[i], hit.ux, hit.uy, r)) found = strokes[i];
+    const vis = (s) => this._visibleStroke(hit.P, s);
+    for (let i = strokes.length - 1; i >= 0 && !found; i--) if (strokes[i].type !== 'h' && vis(strokes[i]) && hitTest(strokes[i], hit.ux, hit.uy, r)) found = strokes[i];
+    for (let i = strokes.length - 1; i >= 0 && !found; i--) if (strokes[i].type === 'h' && vis(strokes[i]) && hitTest(strokes[i], hit.ux, hit.uy, r)) found = strokes[i];
     if (!found) return;
     // The finger stays down: no panning, no tap actions until it is lifted.
     this.gesture = null;
@@ -1424,6 +1609,16 @@ class Surface extends EventTarget {
         color: isHexColor(this.tool.color) ? this.tool.color.toLowerCase() : this.tool.color | 0, width: kind === 'highlighter' ? 0 : this.tool.width | 0, pts: null,
       },
     };
+    if (this.drawing.stroke && P.layers) {
+      const li = this._activeIdx(P);
+      this.drawing.stroke.layer = P.layers[li].id;
+      // Auf eine ausgeblendete Ebene schreiben: Ebene wieder einblenden, sonst verschwände der Strich
+      if (P.layers[li].hidden) {
+        P.layers[li].hidden = false;
+        this._pageChanged(P, true);
+        this.dispatchEvent(new CustomEvent('layers', { detail: { pageId: P.id, shown: P.layers[li].name } }));
+      }
+    }
     // Bleistift: live deckend zeichnen (schrittweise, schnell), die Live-Ebene als Ganzes halbtransparent anzeigen
     this.live.style.opacity = kind === 'pencil' ? String(PENCIL_ALPHA) : '';
     // Lineal: Stift-, Bleistift- und Textmarker-Striche, die an seiner Kante beginnen, laufen entlang der Kante.
@@ -1498,6 +1693,7 @@ class Surface extends EventTarget {
     let removed = false;
     for (let i = P.strokes.length - 1; i >= 0; i--) {
       const s = P.strokes[i];
+      if (!this._editable(P, s)) continue;
       const b = bbox(s);
       if (b[2] < x0 || b[0] > x1 || b[3] < y0 || b[1] > y1) continue;
       if (d.eraseMode === 'part') {

@@ -122,6 +122,7 @@ JSON-Array von Strichen. Der Server prüft nur: gültiges JSON-Array, höchstens
   `c`: Farbindex (in `PEN_COLORS` bzw. `HL_COLORS`) **oder** eigene Farbe als `"#rrggbb"` (Helfer `penColor()`/`hlColor()` in `config.js`), `w`: Stärkenindex 0–2 (bei `"h"` immer 0).
 - `p`: Punkte, **delta-kodiert** als Ganzzahlen. Erster Punkt absolut, danach Differenzen. `x`,`y` in 0,1 mm,
   Druck `p` 0–255 (Maus/Finger: 128). Punkte sind bereits geglättet und entdoppelt gespeichert.
+- `l` (optional): Ebene des Strichs (ID aus `meta.layers`, Abschnitt 15); fehlt sie oder ist sie unbekannt, gehört der Strich zur untersten Ebene.
 - `codec.js` exportiert `encodeStrokes(strokes) → string` und `decodeStrokes(string) → Stroke[]`, wobei
   `Stroke = {id, type:'p'|'h'|'b', color, width, pts: Int32Array /* x,y,p,x,y,p… absolut */}`.
 
@@ -584,7 +585,8 @@ Werkzeug `'pencil'` (Name „Bleistift“, Taste **b**). Strich-Typ `"b"` im For
   Ungültige Werte → `rejected`/`invalid`.
 
 ### 14.2 Seiten-Metadaten `meta`
-`{label?: string ≤ 80 (Lesezeichen), learn?: {v: 1, rows: {zeile: {b, t, n, k}}} (Lernkartei, ink/leitner.js), covers?: [[x, y, w, h], …] (Abdeckungen, 0,1 mm)}`.
+`{label?: string ≤ 80 (Lesezeichen), learn?: {v: 1, rows: {zeile: {b, t, n, k}}} (Lernkartei, ink/leitner.js), covers?: [[x, y, w, h], …] (Abdeckungen, 0,1 mm),
+layers?: [{i, n, h?}, …] (Ebenen, Abschnitt 15)}`.
 Model: `pageMeta(page)`, `setPageMeta(id, patch)` (null entfernt einen Schlüssel), `listBookmarks(noteId)`. Backup und Admin-Export enthalten `meta` und `color`.
 
 ### 14.3 Zeichenfläche
@@ -621,3 +623,26 @@ Bleistift, Textmarker getrennt), gespeichert in `notizen:prefs` unter `tool.<kin
 `showPicker()`); Antippen wählt den Slot, `input`/`change` setzen seine Farbe. Die Leiste baut die Farbknöpfe nur beim Werkzeugwechsel
 neu auf, damit das Input bei offenem Farbwähler im DOM bleibt. Die Werkzeugfarbe bleibt Paletten-Index oder `"#rrggbb"` (Strichformat
 unverändert). `toolbar.getCustomColors(kind)` liefert die Slotfarben (Lasso-Farbdialog).
+
+## 15. Ebenen (Nov 2026)
+
+Pro Seite bis zu 8 Ebenen (`MAX_LAYERS`), ohne Server- oder Datenbankänderung.
+
+- **Speicherung:** `meta.layers = [{i: "<id>", n: "<Name ≤ 40>", h?: 1}]` von unten nach oben (`h: 1` = ausgeblendet); jeder Strich trägt
+  `"l": "<id>"` (Abschnitt 3.3). Seiten ohne `meta.layers` verhalten sich wie bisher (eine unsichtbare Ebene). Beim ersten Ebenen-Befehl
+  legt die Fläche „Ebene 1“ an und ordnet ihr alle vorhandenen Striche zu. Striche und `meta.layers` werden zusammen gespeichert:
+  Event `'strokes'` `{pageId, strokes, layers}` → `model.saveStrokes(pageId, strokes, layers)` (eine Zeilen-Schreiboperation).
+  `duplicatePage` kopiert `meta.layers` mit. Welche Ebene aktiv ist, merkt sich nur die Fläche (pro Seite, nicht synchronisiert;
+  Standard: oberste).
+- **Logik:** `js/ink/layers.js` (rein, getestet): `cleanLayers`, `serializeLayers`, `layerIndex`, `visibleStrokes(strokes, layers)`
+  (ausgeblendete fehlen, Reihenfolge nach Ebene), `layersOfMeta(meta)`, `pageStrokes(page)` (für Miniatur, Seitenübersicht, Präsentation,
+  PDF – ausgeblendete Ebenen werden nicht gedruckt). Textmarker bleiben wie bisher unter der Schrift (über alle Ebenen).
+- **Fläche:** `setPages` nimmt `layers` (Speicherform) oder liest `meta` (Admin, Geteilt). `layerInfo()` → `{pageId, active, max, layers:
+  [{id, name, hidden, count, active}]}`, `setActiveLayer(index)`, `layerAction('add' | 'duplicate' | 'remove' | 'toggle' | 'rename' | 'up' |
+  'down', index, value)`; Event `'layers'` `{pageId, shown?}`. Neue Striche, Einfügen und Häkchen landen auf der aktiven Ebene; Radierer
+  und Lasso wirken nur auf die aktive, sichtbare Ebene; die Pipette nur auf sichtbare Striche. Schreiben auf eine ausgeblendete Ebene
+  blendet sie ein. Alles außer Ein-/Ausblenden ist rückgängig machbar (Undo-Eintrag `'layers'` mit Strichen, Ebenen und aktiver Ebene).
+- **Oberfläche:** Knopf „Ebenen“ in der Werkzeugleiste (Zahl = Ebenen der Seite, wenn mehr als eine) öffnet `js/ui/layers-panel.js`:
+  Liste (oben = vorne), Auge zum Ein-/Ausblenden, Antippen = aktive Ebene, Neu, Duplizieren, Umbenennen, Entfernen (Nachfrage, wenn
+  die Ebene Striche hat), nach vorne/hinten. Geteilte Ansicht: Leser sehen nur sichtbare Ebenen; beim Korrigieren liegt die sichtbare
+  Schrift als `under` darunter.

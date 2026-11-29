@@ -5,7 +5,7 @@
 // Benutzertexte nur über textContent bzw. Attribute (kein innerHTML).
 
 import { pageDims } from '../config.js';
-import { decodeStrokes } from '../ink/codec.js';
+import { pageStrokes } from '../ink/layers.js';
 import { drawPage, setPageTransform } from '../ink/render.js';
 import { h } from './dom.js';
 import { fullscreenSupported, isFullscreen, toggleFullscreen } from './fullscreen.js';
@@ -132,7 +132,7 @@ export function openPresentation({ title = '', pages = [], getImage = null, star
     function strokesOf(page) {
       let s = strokeCache.get(page);
       if (!s) {
-        s = decodeStrokes(page.strokes || '[]');
+        s = pageStrokes({ strokes: page.strokes || '[]', meta: page.meta });   // ausgeblendete Ebenen fehlen
         strokeCache.set(page, s);
       }
       return s;

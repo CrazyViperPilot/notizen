@@ -2,7 +2,7 @@
 // Der Aufrufer gibt die URL mit URL.revokeObjectURL frei. Siehe docs/ARCHITEKTUR.md 3.4 und 7.1.
 
 import { pageDims } from '../config.js';
-import { decodeStrokes } from '../ink/codec.js';
+import { pageStrokes } from '../ink/layers.js';
 import { drawPage, setPageTransform } from '../ink/render.js';
 
 const THUMB_W = 240;   // Pixel-Breite des Vorschaubilds
@@ -20,7 +20,7 @@ function renderPage(page, img) {
   const scale = w / dims.w;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   setPageTransform(ctx, scale);
-  const strokes = typeof page.strokes === 'string' ? decodeStrokes(page.strokes) : [];
+  const strokes = pageStrokes(page);   // sichtbare Ebenen, in Ebenen-Reihenfolge
   drawPage(ctx, page, strokes, scale, null, img);
   // toBlob übernimmt die Bitmap synchron; danach darf das Canvas wiederverwendet werden.
   return new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));

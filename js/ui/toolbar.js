@@ -33,6 +33,7 @@ const ICONS = {
   ruler: [{ d: 'M3 8.5h18v7H3z' }, { d: 'M6 15.5v-3M9 15.5v-2M12 15.5v-3M15 15.5v-2M18 15.5v-3' }],
   geo: [{ d: 'M2.5 18.5h19L12 9z' }, { d: 'M8 18.5a4 4 0 0 1 8 0' }, { d: 'M12 18.5v-2' }],
   compass: [{ d: 'M12 3v3' }, { d: 'M12 6L6.5 20' }, { d: 'M12 6l5.5 14' }, { d: 'M8.5 15h7', o: 0.6 }],
+  layers: [{ d: 'M12 4l8.5 4.5L12 13 3.5 8.5z' }, { d: 'M4.5 12.5L12 16.5l7.5-4' }, { d: 'M4.5 16.2L12 20.2l7.5-4' }],
   trash: [{ d: 'M4 7h16' }, { d: 'M9.5 7V4.8h5V7' }, { d: 'M6.5 7l1 13h9l1-13' }, { d: 'M10 11v6M14 11v6' }],
 };
 
@@ -89,12 +90,14 @@ function colorMem(o, color, defaults) {
  *   onRuler()                      — Lineal-Knopf oder Taste r (Editor schaltet das Lineal um und ruft setRuler auf)
  *   onGeo()                        — Geodreieck-Knopf oder Taste g (Editor schaltet um und ruft setGeo auf)
  *   onCompass()                    — Zirkel-Knopf oder Taste z (Editor schaltet um und ruft setCompass auf)
+ *   onLayers()                     — Ebenen-Knopf (Editor öffnet/schließt das Ebenen-Panel und ruft setLayers auf)
  * Returns {el, setHistory(canUndo, canRedo), setTitle(t), setPageInfo(i, n, {paper, orient, size}?), setTool(tool),
- *          setQuiz(available, active), setRuler(on), setGeo(on), setCompass(on), getTool(), getCustomColors(kind), destroy()}
+ *          setQuiz(available, active), setRuler(on), setGeo(on), setCompass(on), setLayers(open, count), getTool(),
+ *          getCustomColors(kind), destroy()}
  *   setTool(tool)           — Werkzeug/Farbe setzen (Pipette); eine Hex-Farbe ohne passenden Slot kommt in den zuletzt aktiven Slot
  *   getCustomColors(kind)   — Kopie der 3 eigenen Slotfarben ['#rrggbb', ×3] für 'pen' | 'pencil' | 'highlighter', sonst []
  */
-export function createToolbar({ onTool, onUndo, onRedo, onBack, onTitle, onPageMenu, onAddPage, onQuiz = () => {}, onRuler = () => {}, onGeo = () => {}, onCompass = () => {} }) {
+export function createToolbar({ onTool, onUndo, onRedo, onBack, onTitle, onPageMenu, onAddPage, onQuiz = () => {}, onRuler = () => {}, onGeo = () => {}, onCompass = () => {}, onLayers = () => {} }) {
   const saved = readPrefs().tool || {};
   let kind = KINDS.includes(saved.kind) ? saved.kind : 'pen';
   const mem = {
@@ -209,6 +212,12 @@ export function createToolbar({ onTool, onUndo, onRedo, onBack, onTitle, onPageM
       { label: 'Zirkel', icon: instr.compass ? '✓' : ' ', onSelect: () => onCompass() },
     ]),
   }, icon('ruler'));
+  // Ebenen der aktuellen Seite: Knopf öffnet das Panel (editor.js), Zahl = Anzahl Ebenen, wenn mehr als eine.
+  const layersCount = h('span', { className: 'tb-layers-n', hidden: true });
+  const layersBtn = h('button', {
+    type: 'button', className: 'tb-btn tb-layers', title: 'Ebenen', 'aria-label': 'Ebenen', 'aria-pressed': 'false',
+    onclick: () => onLayers(),
+  }, icon('layers'), layersCount);
   const renderInstr = () => {
     const any = instr.ruler || instr.geo || instr.compass;
     instrBtn.classList.toggle('on', any);
@@ -230,7 +239,7 @@ export function createToolbar({ onTool, onUndo, onRedo, onBack, onTitle, onPageM
   const el = h('div', { className: 'tb', role: 'toolbar', 'aria-label': 'Werkzeuge' },
     h('div', { className: 'tb-left' }, backBtn, titleBtn),
     h('div', { className: 'tb-group tb-tools' }, toolBtns),
-    h('div', { className: 'tb-group tb-right' }, undoBtn, redoBtn, addBtn, delBtn, quizBtn, fsBtn, instrBtn, menuBtn, infoEl),
+    h('div', { className: 'tb-group tb-right' }, undoBtn, redoBtn, addBtn, delBtn, quizBtn, fsBtn, layersBtn, instrBtn, menuBtn, infoEl),
     styleEl);
 
   // Farb-, Slot- und Stärkeknöpfe: nur beim Werkzeugwechsel neu aufgebaut (build), sonst nur per sync aktualisiert.
@@ -406,6 +415,14 @@ export function createToolbar({ onTool, onUndo, onRedo, onBack, onTitle, onPageM
     setRuler(on) { instr.ruler = !!on; renderInstr(); },
     setGeo(on) { instr.geo = !!on; renderInstr(); },
     setCompass(on) { instr.compass = !!on; renderInstr(); },
+    /** Ebenen-Knopf: Panel offen? count = Ebenen der aktuellen Seite (Zahl nur bei mehr als einer). */
+    setLayers(open, count = 1) {
+      layersBtn.classList.toggle('on', !!open);
+      layersBtn.setAttribute('aria-pressed', open ? 'true' : 'false');
+      layersCount.hidden = !(count > 1);
+      layersCount.textContent = count > 1 ? String(count) : '';
+      layersBtn.setAttribute('aria-label', count > 1 ? `Ebenen (${count})` : 'Ebenen');
+    },
     setHistory(canUndo, canRedo) {
       undoBtn.disabled = !canUndo;
       redoBtn.disabled = !canRedo;
