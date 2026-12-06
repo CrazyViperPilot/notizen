@@ -1,0 +1,170 @@
+// node --test test/js/guitar.test.mjs — Gitarre: Strich-Schrift, Tab-/Akkord-Papier, Setzen durch Antippen, Vorlage
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { textPolylines, textWidth, hasGlyph } from '../../js/ink/glyphs.js';
+import {
+  TAB, CHORD, CHORDS, STRING_NAMES, tabLayout, chordLayout, chordBox, tabCursorAt, chordCursorAt, cursorRect, cursorPoint,
+  placeTabKey, placeChord, placeText, chordDiagramStrokes, chordByName,
+} from '../../js/ink/guitar.js';
+import { paperGeometry } from '../../js/ink/paper.js';
+import { pageDims, PAPERS, PAPER_NAMES } from '../../js/config.js';
+import { decodeStrokes, encodeStrokes } from '../../js/ink/codec.js';
+import { gitarreSeiten, rowColumns, GITARRE_CHORDS } from '../../js/ink/gitarre-vorlage.js';
+
+const TABP = { paper: 'tab', orient: 'p', size: 'a4' };
+const CHP = { paper: 'chord', orient: 'p', size: 'a4' };
+const inPage = (strokes, page) => {
+  const { w, h } = pageDims(page.size, page.orient);
+  for (const s of strokes) for (let i = 0; i < s.pts.length; i += 3) {
+    assert.ok(s.pts[i] >= 0 && s.pts[i] <= w && s.pts[i + 1] >= 0 && s.pts[i + 1] <= h, `Punkt ${s.pts[i]},${s.pts[i + 1]} in der Seite`);
+  }
+};
+
+test('Schrift: alle Zeichen für Tabs, Akkorde und deutschen Text vorhanden', () => {
+  for (const ch of '0123456789xhpb/\\~|#ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyzÄÖÜäöüß .,:-–()!?') assert.ok(hasGlyph(ch), ch);
+});
+
+test('Schrift: Polylinien liegen im Kasten, Ausrichtung stimmt', () => {
+  const cap = 60;
+  const lines = textPolylines('Gitarre 123', 100, 500, cap);
+  assert.ok(lines.length > 5);
+  for (const pl of lines) {
+    assert.equal(pl.length % 2, 0);
+    for (let i = 0; i < pl.length; i += 2) {
+      assert.ok(pl[i] >= 99 && pl[i] <= 100 + textWidth('Gitarre 123', cap) + 1);
+      assert.ok(pl[i + 1] >= 500 - cap - 15 && pl[i + 1] <= 500 + cap / 3 + 1);
+    }
+  }
+  const c = textPolylines('7', 300, 300, 30, { align: 'center', valign: 'middle' }).flat();
+  const xs = c.filter((_, i) => i % 2 === 0), ys = c.filter((_, i) => i % 2 === 1);
+  assert.ok(Math.abs((Math.min(...xs) + Math.max(...xs)) / 2 - 300) <= 2, 'waagerecht zentriert');
+  assert.ok(Math.abs((Math.min(...ys) + Math.max(...ys)) / 2 - 300) <= 2, 'senkrecht zentriert');
+  assert.equal(textPolylines('', 0, 0, 10).length, 0);
+});
+
+test('Papiersorten tab und chord: benannt, angehängt, Geometrie in der Seite', () => {
+  assert.deepEqual(PAPERS.slice(-2), ['tab', 'chord']);
+  assert.equal(PAPER_NAMES.tab, 'Gitarrentabs');
+  for (const paper of ['tab', 'chord']) {
+    for (const size of ['a5', 'a4', 'a3']) {
+      for (const o of ['p', 'l']) {
+        const { w, h } = pageDims(size, o);
+        const g = paperGeometry(paper, o, size);
+        assert.ok(g.lines.length > 0 && g.lines.length % 4 === 0);
+        for (const arr of [g.lines, g.strongLines]) for (let i = 0; i < arr.length; i += 2) {
+          assert.ok(arr[i] >= 0 && arr[i] <= w && arr[i + 1] >= 0 && arr[i + 1] <= h, `${paper} ${size} ${o}`);
+        }
+      }
+    }
+  }
+});
+
+test('Tab-Layout: A4 hoch 7 Systeme, quer 4; je 6 Saiten im Abstand 4 mm', () => {
+  const p = tabLayout('p', 'a4');
+  assert.equal(p.staves.length, 7);
+  assert.equal(tabLayout('l', 'a4').staves.length, 4);
+  assert.equal(p.string, 40);
+  assert.ok(p.x1 + p.cols * p.step < p.x2);
+  const lines = paperGeometry('tab', 'p', 'a4').lines;
+  assert.equal(lines.length / 4, 7 * 6, 'eine Linie je Saite');
+});
+
+test('Akkord-Layout: A4 hoch 3 × 4 Kästchen, Griffbrett im Kästchen', () => {
+  const L = chordLayout('p', 'a4');
+  assert.equal(L.cols, 3);
+  assert.equal(L.rows, 4);
+  for (const c of L.cells) {
+    const b = chordBox(c.cx, c.top);
+    assert.ok(b.y0 + b.h < c.top + CHORD.cellH);
+    assert.ok(b.x0 > c.cx - CHORD.cellW / 2 && b.x0 + b.w < c.cx + CHORD.cellW / 2);
+  }
+});
+
+test('Akkord-Bibliothek: Namen eindeutig, 6 Saiten, Bünde 1–5', () => {
+  assert.equal(new Set(CHORDS.map((c) => c.name)).size, CHORDS.length);
+  for (const c of CHORDS) {
+    assert.equal(c.frets.length, 6, c.name);
+    for (const f of c.frets) assert.ok(Number.isInteger(f) && f >= -1 && f <= 5, c.name);
+  }
+  // Griffe wie auf dem Foto (tiefe E-Saite zuerst)
+  assert.deepEqual(chordByName('E').frets, [0, 2, 2, 1, 0, 0]);
+  assert.deepEqual(chordByName('G').frets, [3, 2, 0, 0, 0, 3]);
+  assert.deepEqual(chordByName('Dm').frets, [-1, -1, 0, 2, 3, 1]);
+  assert.equal(chordByName('X9'), null);
+});
+
+test('Tab-Cursor: Antippen trifft System, Saite und Spalte', () => {
+  const L = tabLayout('p', 'a4');
+  const c = tabCursorAt(TABP, L.x1 + 5 * L.step + 10, L.staves[2] + 3 * L.string - 8);
+  assert.deepEqual(c, { kind: 'tab', staff: 2, string: 3, col: 5 });
+  assert.equal(STRING_NAMES[c.string], 'D');
+  assert.deepEqual(cursorPoint(TABP, c), { x: L.x1 + 5 * L.step, y: L.staves[2] + 3 * L.string });
+  assert.equal(tabCursorAt({ ...TABP, paper: 'blank' }, 300, 400).kind, 'free');
+  assert.equal(cursorRect(TABP, c).length, 4);
+});
+
+test('Tab-Taste: Zahl auf der Saite mit Unterbrechung, Cursor rückt weiter', () => {
+  const L = tabLayout('p', 'a4');
+  const c = { kind: 'tab', staff: 0, string: 1, col: 3 };
+  const r = placeTabKey(TABP, c, { type: 'fret', value: '12' }, { color: 2 });
+  assert.deepEqual(r.next, { ...c, col: 4 });
+  const [ko, ...digits] = r.strokes;
+  assert.equal(ko.color, '#ffffff', 'weiße Unterbrechung zuerst');
+  assert.equal(ko.pts[1], L.staves[0] + L.string);
+  assert.ok(digits.length >= 2 && digits.every((s) => s.color === 2 && s.type === 'p'));
+  // weiter nach unten (Akkord in Tabs), am Ende der Zeile ins nächste System
+  assert.deepEqual(placeTabKey(TABP, c, { type: 'fret', value: '0' }, { advance: 'down' }).next, { ...c, string: 2 });
+  assert.deepEqual(placeTabKey(TABP, { ...c, col: L.cols }, { type: 'space' }).next, { ...c, staff: 1, col: 1 });
+  const bar = placeTabKey(TABP, c, { type: 'bar' });
+  assert.equal(bar.strokes.length, 1);
+  assert.equal(bar.strokes[0].pts[4] - bar.strokes[0].pts[1], 5 * TAB.string, 'Taktstrich über das ganze System');
+  // Striche überstehen Speichern und Laden
+  const back = decodeStrokes(encodeStrokes(r.strokes));
+  assert.equal(back.length, r.strokes.length);
+  assert.equal(back[0].color, '#ffffff');
+});
+
+test('Akkorde setzen: Kästchen auf dem Akkord-Papier, Name über dem Tab-System, frei mit Griffbrett', () => {
+  const L = chordLayout('p', 'a4');
+  const c = chordCursorAt(CHP, L.cells[4].cx + 30, L.cells[4].top + 300);
+  assert.deepEqual(c, { kind: 'cell', index: 4 });
+  const r = placeChord(CHP, c, chordByName('Am'));
+  assert.deepEqual(r.next, { kind: 'cell', index: 5 });
+  inPage(r.strokes, CHP);
+  // x auf der tiefen E-Saite (Am: x02210), 3 Punkte, kein Griffbrett (vorgedruckt)
+  const withBox = chordDiagramStrokes(chordByName('Am'), 500, 500, { box: true });
+  assert.equal(withBox.length - r.strokes.length, 6 + 5 + 1, 'Griffbrett = 6 Saiten, 5 Bünde, Sattel');
+  const tL = tabLayout('p', 'a4');
+  const n = chordCursorAt(TABP, tL.x1 + 4 * tL.step, tL.staves[1] - 60, 'name');
+  assert.deepEqual(n, { kind: 'name', staff: 1, col: 4 });
+  const nr = placeChord(TABP, n, chordByName('G'), { mode: 'name' });
+  assert.ok(nr.next.col > 4);
+  for (const s of nr.strokes) for (let i = 1; i < s.pts.length; i += 3) assert.ok(s.pts[i] < tL.staves[1], 'Name über dem System');
+  const free = placeChord({ paper: 'blank', orient: 'p', size: 'a4' }, { kind: 'free', x: 600, y: 600 }, chordByName('F'));
+  assert.ok(free.strokes.length > 12);
+  assert.equal(free.next.x, 1080);
+});
+
+test('Text setzen: linksbündig, danach eine Zeile tiefer', () => {
+  const r = placeText(TABP, { kind: 'free', x: 200, y: 200 }, 'Jingle Bells', { cap: 50 });
+  assert.equal(r.next.x, 200);
+  assert.ok(r.next.y > 280);
+  assert.ok(Math.min(...r.strokes.map((s) => s.pts[0])) >= 200);
+});
+
+test('Vorlage Musik › Gitarre: Tab-Seite und Akkord-Seite aus dem Foto', () => {
+  const [s1, s2] = gitarreSeiten();
+  assert.equal(s1.paper, 'tab');
+  assert.equal(s2.paper, 'chord');
+  const a = decodeStrokes(s1.strokes), b = decodeStrokes(s2.strokes);
+  inPage(a, s1);
+  inPage(b, s2);
+  assert.ok(a.length > 200 && b.length > 50);
+  assert.equal(GITARRE_CHORDS.length, 8);
+  // Spalten der Zeilen passen auf ein System
+  const L = tabLayout('p', 'a4');
+  const row = rowColumns([[95, 'D', 0], [130, 'B', 0], [462, '|'], [470, 'G', 2]], 34);
+  assert.deepEqual(row.map((r) => r.col), [1, 2, 12, 13]);
+  assert.equal(row[0].string, 3);
+  assert.ok(L.cols >= 30);
+});

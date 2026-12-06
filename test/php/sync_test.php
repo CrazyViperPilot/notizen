@@ -359,6 +359,17 @@ function test_sync_school_papers()
     assert_eq(0, (int)val('SELECT COUNT(*) FROM {pages} WHERE id = ?', [uid_(20)]));
 }
 
+function test_sync_guitar_papers()
+{
+    $a = user_client('anna');
+    $r = push($a, [ch('note', uid_(1), n_data('Gitarre')),
+        ch('page', uid_(2), p_data(uid_(1), '[]', 1000, ['paper' => 'tab'])),
+        ch('page', uid_(3), p_data(uid_(1), '[]', 1000, ['paper' => 'chord', 'orient' => 'l']))]);
+    assert_eq(['ok', 'ok', 'ok'], array_column($r, 'status'));
+    assert_eq('tab', val('SELECT paper FROM {pages} WHERE id = ?', [uid_(2)]));
+    assert_eq('chord', val('SELECT paper FROM {pages} WHERE id = ?', [uid_(3)]));
+}
+
 function test_sync_pinned_roundtrip()
 {
     $a = user_client('anna');

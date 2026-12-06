@@ -174,3 +174,12 @@ Verbindlich: ARCHITEKTUR Abschnitt 15. **Stand: P50 erledigt.**
 | Paket | Inhalt | Wer |
 |---|---|---|
 | P50 | Ebenen pro Seite (`ink/layers.js`, Surface, `ui/layers-panel.js`, Model, Miniatur/PDF/Präsentation/Geteilt), Tests `layers.test.mjs`, E2E `layers.e2e.mjs`, Release v18 | Claude Code |
+
+---
+
+# Runde 7 (Dez 2026): Gitarre
+Verbindlich: ARCHITEKTUR Abschnitt 16. **Stand: P51 erledigt.**
+
+| Paket | Inhalt | Wer |
+|---|---|---|
+| P51 | Papiersorten Gitarrentabs/Akkorde (Migration 007), Strich-Schrift, Werkzeug „Gitarre“ (Antippen setzt Bundzahlen, Akkorde, Text), Mitspielen mit Auto-Scroll und Wake Lock, Vorlage „Musik › Gitarre“, Tests, Release v22 | Claude Code |

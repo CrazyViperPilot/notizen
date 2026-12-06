@@ -561,6 +561,91 @@ class Surface extends EventTarget {
 
   currentPageId() { return this.currentId; }
 
+  // ───── Tipp-Werkzeug (Gitarre, js/ink/guitar.js): Antippen meldet 'tap', gesetzt wird mit addStrokes ─────
+
+  /**
+   * Fertige Striche ({type, color, width, pts: Int32Array}) auf eine Seite setzen, auf die aktive Ebene; ein Schritt für
+   * Rückgängig. Rückgabe: false, wenn die Seite fehlt oder nur gelesen wird.
+   */
+  addStrokes(pageId, strokes) {
+    const P = this.byId.get(pageId);
+    if (this.readOnly || !P || !Array.isArray(strokes) || !strokes.length) return false;
+    const before = P.strokes.map(snap);
+    let layer = null;
+    if (P.layers) {
+      const li = this._activeIdx(P);
+      layer = P.layers[li].id;
+      if (P.layers[li].hidden) {
+        P.layers[li].hidden = false;
+        this.dispatchEvent(new CustomEvent('layers', { detail: { pageId: P.id, shown: P.layers[li].name } }));
+      }
+    }
+    for (const s of strokes) {
+      const st = { id: s.id || strokeId(), type: s.type === 'h' || s.type === 'b' ? s.type : 'p', color: s.color, width: s.width | 0, pts: Int32Array.from(s.pts) };
+      if (layer) st.layer = layer;
+      P.strokes.push(st);
+    }
+    this._pushHistory({ type: 'replace', pageId: P.id, before, after: P.strokes.map(snap) });
+    this._pageChanged(P, true);
+    return true;
+  }
+
+  /** Markierung (Cursor des Tipp-Werkzeugs): {pageId, rect: [x, y, w, h] in Seiteneinheiten} oder null. */
+  setMarker(m) {
+    this.marker = m && this.byId.has(m.pageId) && Array.isArray(m.rect) ? { pageId: m.pageId, rect: m.rect.slice(0, 4) } : null;
+    this._placeMarker();
+  }
+
+  /** Rechteck (Seiteneinheiten) einer Seite in den sichtbaren Bereich holen, falls es (fast) außerhalb liegt. */
+  ensureVisible(pageId, rect, margin = 80) {
+    const P = this.byId.get(pageId);
+    if (!P || !rect) return;
+    const r = this._screenRect(P), f = this.z * this.k;
+    const y0 = r.y + rect[1] * f, y1 = y0 + rect[3] * f;
+    const x0 = r.x + rect[0] * f, x1 = x0 + rect[2] * f;
+    let dy = 0, dx = 0;
+    if (y1 > this.H - margin) dy = y1 - (this.H - margin);
+    else if (y0 < margin / 2) dy = y0 - margin / 2;
+    if (x1 > this.W - 20) dx = x1 - (this.W - 20);
+    else if (x0 < 20) dx = x0 - 20;
+    if (!dx && !dy) return;
+    this.ox += dx; this.oy += dy;
+    this._clamp();
+    this._invalidateDetail();
+    this._update();
+  }
+
+  /** Ansicht um dy CSS-Pixel nach unten schieben (Mitspielen/Auto-Scroll). Rückgabe: false, wenn das Ende erreicht ist. */
+  scrollBy(dy) {
+    if (this.gesture || this.drawing || this.touches.size) return true;   // der Finger hat Vorrang
+    const before = this.oy;
+    this.oy += dy;
+    this._clamp();
+    this._update();
+    this._invalidateDetail();
+    return this.oy !== before || dy <= 0;
+  }
+
+  _placeMarker() {
+    const m = this.marker;
+    const P = m ? this.byId.get(m.pageId) : null;
+    if (!P) { if (this.markerEl) this.markerEl.hidden = true; return; }
+    if (!this.markerEl) {
+      this.markerEl = document.createElement('div');
+      this.markerEl.className = 'nz-marker';
+      this.markerEl.style.cssText = 'position:absolute;left:0;top:0;border:2px solid #2f5fd0;border-radius:6px;'
+        + 'background:rgba(47,95,208,.12);pointer-events:none;box-sizing:border-box;';
+      this.covers.append(this.markerEl);
+    }
+    const r = this._screenRect(P), f = this.z * this.k;
+    const [x, y, w, h] = m.rect;
+    const st = this.markerEl.style;
+    this.markerEl.hidden = false;
+    st.transform = `translate3d(${r.x + x * f}px, ${r.y + y * f}px, 0)`;
+    st.width = Math.max(8, w * f) + 'px';
+    st.height = Math.max(8, h * f) + 'px';
+  }
+
   zoom() { return this.z; }
 
   /** Switches between reading (true) and writing (false), e.g. for the correction mode of a shared note. */
@@ -756,6 +841,7 @@ class Surface extends EventTarget {
     }
     this._placeDetail();
     this._placeSelection();
+    this._placeMarker();
     this._schedule();
     this.dispatchEvent(new CustomEvent('view'));
   }
@@ -1305,10 +1391,13 @@ class Surface extends EventTarget {
   }
 
   _isDrawPointer(e) {
-    if (this.readOnly) return false;
+    if (this.readOnly || this._tapTool()) return false;
     if (e.pointerType === 'pen') return true;
     return this.fingerDraw && (e.pointerType === 'mouse' || (e.pointerType === 'touch' && this.touches.size === 0));
   }
+
+  /** Tipp-Werkzeug (Gitarre): Stift, Finger und Maus setzen durch Antippen, Ziehen verschiebt die Ansicht. */
+  _tapTool() { return !this.readOnly && this.tool.kind === 'music'; }
 
   _down(e) {
     this._rect = this.el.getBoundingClientRect();
@@ -1351,7 +1440,10 @@ class Surface extends EventTarget {
       } else return;
     }
 
-    if (e.pointerType === 'touch' || e.pointerType === 'mouse' || (e.pointerType === 'pen' && this.readOnly)) {
+    if (this._tapTool() && this.touches.size === 0) this._ttap = { id: e.pointerId, x: pt.x, y: pt.y, t: e.timeStamp };
+    else this._ttap = null;
+
+    if (e.pointerType === 'touch' || e.pointerType === 'mouse' || (e.pointerType === 'pen' && (this.readOnly || this._tapTool()))) {
       e.preventDefault();
       this._capture(e);
       this._stopInertia();
@@ -1359,7 +1451,7 @@ class Surface extends EventTarget {
       this.touches.set(e.pointerId, pt);
       if (this._mtap) { this._mtap.start.set(e.pointerId, pt); this._mtap.max = Math.max(this._mtap.max, this.touches.size); }
       this._cancelLongPress();
-      if (this.touches.size === 1 && e.pointerType === 'touch') this._armLongPress(e.pointerId, pt);
+      if (this.touches.size === 1 && e.pointerType === 'touch' && !this._tapTool()) this._armLongPress(e.pointerId, pt);
       this._startGesture();
     }
   }
@@ -1450,7 +1542,21 @@ class Surface extends EventTarget {
       if (!this.touches.size) { this._lpDone = false; this.gesture = null; this._tap = null; }
       return;
     }
-    if (this.touches.size === 0 && e.type === 'pointerup' && this._multiTapEnd(e.timeStamp)) { this._tap = null; return; }
+    if (this.touches.size === 0 && e.type === 'pointerup' && this._multiTapEnd(e.timeStamp)) { this._tap = null; this._ttap = null; return; }
+    const tt = this._ttap;
+    this._ttap = null;
+    if (tt && tt.id === e.pointerId && e.type === 'pointerup' && this.touches.size === 0 && this._tapTool()) {
+      const pt = this._local(e);
+      if (Math.hypot(pt.x - tt.x, pt.y - tt.y) < 12 && e.timeStamp - tt.t < 600) {
+        this.gesture = null;
+        const hit = this._pageAt(tt.x, tt.y);
+        if (hit) {
+          const P = hit.P;
+          this.dispatchEvent(new CustomEvent('tap', { detail: { pageId: P.id, x: hit.ux, y: hit.uy, page: { paper: P.paper, orient: P.orient, size: P.size } } }));
+        }
+        return;
+      }
+    }
     const tap = this._tap;
     this._tap = null;
     if (tap && tap.id === e.pointerId && e.type === 'pointerup') {

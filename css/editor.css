@@ -215,3 +215,61 @@
 .lp-label { font-size: 12px; }
 .lp-count { display: none; }
 .lp-act { min-height: 34px; font-size: 18px; padding: 0; }
+
+/* ───── Gitarre (js/ui/guitar-panel.js): Tasten unten über der Seite, für Finger auf dem Handy ───── */
+.gp {
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 18;
+  padding: 6px 8px calc(8px + var(--safe-bottom));
+  background: var(--panel); border-top: 1px solid var(--line); box-shadow: 0 -4px 16px rgba(20, 30, 50, .12);
+  -webkit-user-select: none; user-select: none; max-height: 52%; overflow-y: auto;
+}
+.gp-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.gp-segs { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.gp-seg {
+  min-height: 40px; padding: 0 12px; border: 0; background: var(--panel-2); color: var(--text);
+  font: inherit; font-size: 15px; cursor: pointer; touch-action: manipulation;
+}
+.gp-seg + .gp-seg { border-left: 1px solid var(--line); }
+.gp-seg.on { background: var(--accent); color: #fff; }
+.gp-info { flex: 1 1 120px; min-width: 0; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gp-body { margin-top: 6px; display: flex; flex-direction: column; gap: 6px; }
+.gp-row { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
+.gp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 4px; }
+.gp-chords { grid-template-columns: repeat(auto-fill, minmax(62px, 1fr)); }
+.gp-key {
+  min-width: 40px; min-height: 42px; padding: 0 6px; border: 1px solid var(--line); border-radius: 9px;
+  background: var(--panel-2); color: var(--text); font: inherit; font-size: 18px; line-height: 1;
+  cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; font-variant-numeric: tabular-nums;
+}
+.gp-key:active { background: var(--accent-soft); }
+.gp-key.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.gp-fret { font-weight: 600; }
+.gp-sym { color: var(--muted); }
+.gp-del { color: #b03a2e; }
+.gp-string { min-width: 38px; font-weight: 600; }
+.gp-nav { min-width: 44px; }
+.gp-wide { font-size: 15px; padding: 0 10px; }
+.gp-small { min-height: 40px; font-size: 15px; padding: 0 10px; }
+.gp-play { color: var(--accent); }
+.gp-chord { font-size: 16px; font-weight: 600; }
+.gp-input { flex: 1 1 160px; min-width: 0; min-height: 42px; padding: 0 10px; border: 1px solid var(--line); border-radius: 9px; font: inherit; font-size: 16px; }
+.gp-put { min-height: 42px; }
+@media (max-width: 480px) {
+  .gp { max-height: 46%; padding-left: 6px; padding-right: 6px; }
+  .gp-key { min-height: 40px; min-width: 0; font-size: 17px; padding: 0 2px; }
+  .gp-grid { grid-template-columns: repeat(8, 1fr); gap: 3px; }
+  .gp-chords { grid-template-columns: repeat(6, 1fr); }
+  .gp-chord { font-size: 14px; }
+  .gp-string { flex: 1 1 0; }
+  .gp-info { flex-basis: 100%; order: 3; }
+}
+
+/* Mitspielen: Leiste unten, Bildschirm bleibt an, die Seite scrollt langsam */
+.play-bar {
+  position: absolute; left: 50%; bottom: calc(14px + var(--safe-bottom)); transform: translateX(-50%); z-index: 21;
+  display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: center;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow-lg);
+  padding: 6px; max-width: calc(100% - 16px);
+}
+.play-bar .btn { min-height: 44px; font-size: 17px; }
+.play-speed { min-width: 64px; text-align: center; font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; }

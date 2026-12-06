@@ -13,6 +13,7 @@ import { createRuler } from './ruler.js';
 import { createGeodreieck } from './geodreieck.js';
 import { createCompass } from './compass.js';
 import { createLayersPanel } from './layers-panel.js';
+import { createGuitarPanel } from './guitar-panel.js';
 import { h, toast, confirmDialog, dialog, menu, promptText } from './dom.js';
 import { serializeLearn } from '../ink/leitner.js';
 import { PEN_COLORS, PEN_COLOR_NAMES, HL_COLORS, HL_COLOR_NAMES } from '../config.js';
@@ -85,7 +86,7 @@ export async function mountEditor(el, { noteId }, ctx) {
   // The callbacks below only run on user action, so `surface` may be declared after the toolbar.
   el.classList.add('editor');
   const toolbar = createToolbar({
-    onTool: (tool) => surface.setTool(tool),
+    onTool: (tool) => { surface.setTool(tool); syncGuitar(); },
     onUndo: () => surface.undo(),
     onRedo: () => surface.redo(),
     onBack: () => ctx.navigate(note && note.folder_id ? '#/f/' + note.folder_id : '#/'),
@@ -359,6 +360,107 @@ export async function mountEditor(el, { noteId }, ctx) {
   const compass = createCompass(holder, surface);
   toolbar.setCompass(compass.isVisible());
 
+  // ───── Gitarre: Tabs und Akkorde antippen (js/ui/guitar-panel.js), Mitspielen mit Auto-Scroll ─────
+  const guitar = createGuitarPanel(el.querySelector('.ed-body'), {
+    surface,
+    getPage: (id) => {
+      const p = pages.find((x) => x.id === id);
+      return p && typeof p.strokes === 'string' ? { paper: p.paper, orient: p.orient, size: p.size || 'a4' } : null;
+    },
+    getColor: () => toolbar.getTool().color,
+    onPlay: () => startPlay(),
+    toast,
+  });
+  let playing = null;   // {raf, last, carry, paused}
+  let wakeLock = null;
+  let wantWake = false;
+  const SPEEDS = [6, 9, 12, 16, 20, 25, 32, 40, 50, 65, 80];   // CSS px pro Sekunde
+  let speedIdx = (() => { try { const v = JSON.parse(localStorage.getItem('notizen:mitspielen')); return Number.isInteger(v) && v >= 0 && v < SPEEDS.length ? v : 3; } catch { return 3; } })();
+  const playToggle = h('button', { type: 'button', className: 'btn primary play-toggle', onclick: () => togglePause() });
+  const playSpeed = h('span', { className: 'play-speed', 'aria-live': 'polite' });
+  const playBar = h('div', { className: 'play-bar', role: 'toolbar', 'aria-label': 'Mitspielen', hidden: true },
+    playToggle,
+    h('button', { type: 'button', className: 'btn', text: '−', title: 'Langsamer', 'aria-label': 'Langsamer', onclick: () => setSpeed(-1) }),
+    playSpeed,
+    h('button', { type: 'button', className: 'btn', text: '+', title: 'Schneller', 'aria-label': 'Schneller', onclick: () => setSpeed(1) }),
+    h('button', { type: 'button', className: 'btn', text: '⤒', title: 'Zum Seitenanfang', 'aria-label': 'Zum Seitenanfang', onclick: () => surface.scrollToPage(surface.currentPageId()) }),
+    h('button', { type: 'button', className: 'btn', text: 'Fertig', onclick: () => stopPlay() }));
+  el.querySelector('.ed-body').append(playBar);
+
+  function syncGuitar() {
+    if (toolbar.getTool().kind === 'music' && !playing) guitar.open(); else guitar.close();
+    setWake(!!playing || guitar.isOpen());
+  }
+
+  /** Bildschirm anlassen (Screen Wake Lock), solange gespielt wird oder das Gitarren-Panel offen ist. */
+  async function setWake(on) {
+    wantWake = on;
+    if (!('wakeLock' in navigator)) return;
+    try {
+      if (on && !wakeLock && document.visibilityState === 'visible') {
+        const lock = await navigator.wakeLock.request('screen');
+        if (!wantWake || closed) { lock.release().catch(() => {}); return; }
+        wakeLock = lock;
+        lock.addEventListener('release', () => { if (wakeLock === lock) wakeLock = null; });
+      } else if (!on && wakeLock) {
+        const lock = wakeLock;
+        wakeLock = null;
+        await lock.release();
+      }
+    } catch { /* abgelehnt (Energiesparen) – dann eben ohne */ }
+  }
+  const onVisible = () => { if (document.visibilityState === 'visible' && wantWake) setWake(true); };
+  document.addEventListener('visibilitychange', onVisible);
+
+  function renderPlay() {
+    playToggle.textContent = playing && playing.paused ? '▶ Weiter' : '⏸ Pause';
+    playSpeed.textContent = `Tempo ${speedIdx + 1}`;
+  }
+
+  function setSpeed(d) {
+    speedIdx = Math.max(0, Math.min(SPEEDS.length - 1, speedIdx + d));
+    try { localStorage.setItem('notizen:mitspielen', JSON.stringify(speedIdx)); } catch { /* egal */ }
+    renderPlay();
+  }
+
+  function tick(now) {
+    if (!playing) return;
+    if (!playing.paused) {
+      const dt = Math.min(100, now - (playing.last || now));
+      playing.carry += (SPEEDS[speedIdx] * dt) / 1000;
+      const step = Math.floor(playing.carry);
+      if (step >= 1) {
+        playing.carry -= step;
+        if (!surface.scrollBy(step)) { playing.paused = true; renderPlay(); toast('Ende erreicht', { ms: 1200 }); }
+      }
+    }
+    playing.last = now;
+    playing.raf = requestAnimationFrame(tick);
+  }
+
+  function startPlay() {
+    if (playing) return;
+    playing = { raf: 0, last: 0, carry: 0, paused: false };
+    playBar.hidden = false;
+    syncGuitar();
+    renderPlay();
+    playing.raf = requestAnimationFrame(tick);
+  }
+
+  function togglePause() {
+    if (!playing) return;
+    playing.paused = !playing.paused;
+    renderPlay();
+  }
+
+  function stopPlay() {
+    if (!playing) return;
+    cancelAnimationFrame(playing.raf);
+    playing = null;
+    playBar.hidden = true;
+    syncGuitar();
+  }
+
   // ───── state ─────
   let pages = [];                       // model rows in page order
   let known = new Set();                // ids of pages in `pages`
@@ -469,6 +571,7 @@ export async function mountEditor(el, { noteId }, ctx) {
     hint.hidden = unloaded.size === 0;
     refreshPageInfo();
     refreshLayers();
+    guitar.refresh();
   }
 
   function scheduleReload() {
@@ -528,6 +631,7 @@ export async function mountEditor(el, { noteId }, ctx) {
   async function pageMenu(action, value) {
     if (action === 'pdf') return exportPdf();
     if (action === 'present') return present();
+    if (action === 'play') return startPlay();
     if (action === 'paste') return pasteClip();
     if (action === 'cover') return insertCover();
     if (action === 'bookmarks') return showBookmarks();
@@ -747,6 +851,7 @@ export async function mountEditor(el, { noteId }, ctx) {
   // ───── start ─────
   try {
     await reloadPages(true);
+    syncGuitar();
     loadCorrections();
   } catch (e) {
     console.error(e);
@@ -756,6 +861,10 @@ export async function mountEditor(el, { noteId }, ctx) {
     geo.destroy();
     compass.destroy();
     layersPanel.destroy();
+    stopPlay();
+    setWake(false);
+    document.removeEventListener('visibilitychange', onVisible);
+    guitar.destroy();
     toolbar.destroy();
     surface.destroy();
     el.replaceChildren(h('div', { style: { padding: '24px' } },
@@ -775,6 +884,10 @@ export async function mountEditor(el, { noteId }, ctx) {
     geo.destroy();
     compass.destroy();
     layersPanel.destroy();
+    stopPlay();
+    setWake(false);
+    document.removeEventListener('visibilitychange', onVisible);
+    guitar.destroy();
     toolbar.destroy();
     surface.destroy();
     el.replaceChildren();

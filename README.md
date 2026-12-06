@@ -2,7 +2,8 @@
 
 Minimale Handschrift-Notizen für das iPad mit Apple Pencil: Web-App (PWA) mit PHP/MySQL-Backend,
 Benutzerverwaltung und Admin-Bereich. Ordner und Unterordner, Seiten in DIN A4, A5 oder A3 mit vielen Papiersorten, Lineal, offline schreiben mit Sync,
-nur lesend teilen, PDF-Export (mit Titelblatt, auch PDF/A) und Backup.
+nur lesend teilen, PDF-Export (mit Titelblatt, auch PDF/A) und Backup. Für Gitarre: Papier für Tabs und Akkorde, Bundzahlen und
+Akkorde per Antippen setzen (auch mit dem Finger auf dem Handy), Mitspielen mit Auto-Scroll.
 
 - **App:** https://phpexpert.de/notizen/ (auf dem iPad in Safari öffnen → Teilen → „Zum Home-Bildschirm“)
 - **Admin:** https://phpexpert.de/notizen/admin.html

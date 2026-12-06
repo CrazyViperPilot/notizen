@@ -17,8 +17,8 @@ import { fullscreenSupported, isFullscreen, toggleFullscreen, onFullscreenChange
 
 const PREFS_KEY = 'notizen:prefs';
 const SVG_NS = 'http://www.w3.org/2000/svg';
-const KINDS = ['pen', 'pencil', 'highlighter', 'eraser', 'lasso'];
-const KIND_NAMES = { pen: 'Stift', pencil: 'Bleistift', highlighter: 'Textmarker', eraser: 'Radierer', lasso: 'Lasso (auswählen)' };
+const KINDS = ['pen', 'pencil', 'highlighter', 'eraser', 'lasso', 'music'];
+const KIND_NAMES = { pen: 'Stift', pencil: 'Bleistift', highlighter: 'Textmarker', eraser: 'Radierer', lasso: 'Lasso (auswählen)', music: 'Gitarre: Tabs und Akkorde antippen (M)' };
 const COLOR_KINDS = ['pen', 'pencil', 'highlighter'];  // Werkzeuge mit Farbwahl
 const WIDTH_DOTS = [7, 11, 17];   // dot diameter in px for PEN_WIDTHS (fein, mittel, dick)
 
@@ -28,6 +28,7 @@ const ICONS = {
   highlighter: [{ d: 'M5 21h14', w: 5, o: 0.45 }, { d: 'M8 15l6.8-8.6 3.2 2.5L11.2 17.5z' }],
   eraser: [{ d: 'M4.5 16.5L12 9l5 5-5.5 5.5H8.5z' }, { d: 'M11 19.5h9' }],
   lasso: [{ d: 'M12 4c4.4 0 8 2.2 8 5s-3.6 5-8 5-8-2.2-8-5 3.6-5 8-5z', dash: true }, { d: 'M7 13c-1 2 0 4 2 4.5s2.5 2 1.5 3.5' }],
+  music: [{ d: 'M9.2 13.6a3.6 3.6 0 1 0 1.6 5.4 3 3 0 0 0 2.6-1.3 3.4 3.4 0 0 0-2-4.6 2.6 2.6 0 0 0-2.2.5z' }, { d: 'M11.6 13.2L19 5.8' }, { d: 'M17.6 4.4l2 2' }, { d: 'M8.4 16.6l1.4 1.4', o: 0.6 }],
   fsOn: [{ d: 'M4 9V4h5' }, { d: 'M15 4h5v5' }, { d: 'M20 15v5h-5' }, { d: 'M9 20H4v-5' }],
   fsOff: [{ d: 'M9 4v5H4' }, { d: 'M15 4v5h5' }, { d: 'M20 15h-5v5' }, { d: 'M4 15h5v5' }],
   ruler: [{ d: 'M3 8.5h18v7H3z' }, { d: 'M6 15.5v-3M9 15.5v-2M12 15.5v-3M15 15.5v-2M18 15.5v-3' }],
@@ -86,7 +87,7 @@ function colorMem(o, color, defaults) {
  * createToolbar({onTool, onUndo, onRedo, onBack, onTitle, onPageMenu, onAddPage, onQuiz, onRuler})
  *   onTool({kind, color, width})   — tool, color index and width index changed
  *   onTitle(newTitle)              — user renamed the note (dialog already confirmed)
- *   onPageMenu(action, value)      — 'paper' (value: paper code), 'orient' ('p'|'l'), 'size' ('a4'|'a5'|'a3'), 'pdf', 'delete' (Blatt löschen, mit Nachfrage: Papierkorb-Knopf und ⋯-Menü)
+ *   onPageMenu(action, value)      — 'paper' (value: paper code), 'orient' ('p'|'l'), 'size' ('a4'|'a5'|'a3'), 'pdf', 'play' (Mitspielen), 'delete' (Blatt löschen, mit Nachfrage: Papierkorb-Knopf und ⋯-Menü)
  *   onRuler()                      — Lineal-Knopf oder Taste r (Editor schaltet das Lineal um und ruft setRuler auf)
  *   onGeo()                        — Geodreieck-Knopf oder Taste g (Editor schaltet um und ruft setGeo auf)
  *   onCompass()                    — Zirkel-Knopf oder Taste z (Editor schaltet um und ruft setCompass auf)
@@ -121,6 +122,8 @@ export function createToolbar({ onTool, onUndo, onRedo, onBack, onTitle, onPageM
     if (kind === 'pencil') return { kind, color: mem.pencil.color, width: mem.pencil.width };
     if (kind === 'highlighter') return { kind, color: mem.highlighter.color, width: 0 };
     if (kind === 'lasso') return { kind, color: 0, width: 0 };
+    // Gitarre: setzt durch Antippen Striche in der Stiftfarbe (Panel js/ui/guitar-panel.js)
+    if (kind === 'music') return { kind, color: mem.pen.color, width: 1 };
     return { kind: 'eraser', color: 0, width: 0, mode: mem.eraser.mode };
   };
 
@@ -251,7 +254,7 @@ export function createToolbar({ onTool, onUndo, onRedo, onBack, onTitle, onPageM
 
   function render() {
     for (const b of toolBtns) pressed(b, b.dataset.kind === kind);
-    styleEl.hidden = kind === 'lasso';
+    styleEl.hidden = kind === 'lasso' || kind === 'music';
     if (builtKind !== kind) build();
     for (const s of syncs) s();
   }
@@ -360,6 +363,7 @@ export function createToolbar({ onTool, onUndo, onRedo, onBack, onTitle, onPageM
     menu(anchor, [
       { label: 'Seitenübersicht', icon: '▦', onSelect: () => onPageMenu('overview') },
       { label: 'Präsentieren', icon: '▶', onSelect: () => onPageMenu('present') },
+      { label: 'Mitspielen (Auto-Scroll)', icon: '♪', onSelect: () => onPageMenu('play') },
       { label: 'Foto oder PDF einfügen…', icon: '🖼', onSelect: () => onPageMenu('import') },
       { label: 'Titelblatt einfügen…', icon: ' ', onSelect: () => onPageMenu('cover') },
       ...extra,
@@ -393,6 +397,7 @@ export function createToolbar({ onTool, onUndo, onRedo, onBack, onTitle, onPageM
     else if (key === 'h') selectKind('highlighter');
     else if (key === 'e') selectKind('eraser');
     else if (key === 'l') selectKind('lasso');
+    else if (key === 'm') selectKind('music');
     else if (key === 'r') onRuler();
     else if (key === 'g') onGeo();
     else if (key === 'z') onCompass();

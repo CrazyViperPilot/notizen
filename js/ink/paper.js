@@ -1,6 +1,7 @@
 // Paper geometry (page units), shared by canvas and PDF.
 
 import { pageDims, PAPER_STYLE as S, LINEATUR } from '../config.js';
+import { tabPaper, chordPaper } from './guitar.js';
 
 const cache = new Map();
 const LIN_BOTTOM = 150; // Schreibzeilen enden mindestens 15 mm über dem unteren Rand
@@ -115,6 +116,11 @@ export function paperGeometry(paper, orient, size = 'a4') {
       mg.push(x1, y, x1, y + 80);
     }
     margin = mg.length ? mg : null;
+  } else if (paper === 'tab' || paper === 'chord') {
+    // Gitarrentabs: Systeme aus 6 Saiten mit Saitennamen; Akkorde: leere Griffbretter (js/ink/guitar.js)
+    const g = paper === 'tab' ? tabPaper(orient, size) : chordPaper(orient, size);
+    lines.push(...g.lines);
+    strong.push(...g.strong);
   } else if (paper === 'iso') {
     // Isometriepapier: gleichseitige Dreiecke mit Kante 5 mm. Drei Scharen: senkrecht und unter ±30° zur Waagerechten,
     // Abstand paralleler Linien 5 mm · cos 30°. Alle Segmente auf [0,w]×[0,h] abgeschnitten.

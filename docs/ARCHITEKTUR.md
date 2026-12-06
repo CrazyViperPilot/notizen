@@ -646,3 +646,28 @@ Pro Seite bis zu 8 Ebenen (`MAX_LAYERS`), ohne Server- oder Datenbankänderung.
   Liste (oben = vorne), Auge zum Ein-/Ausblenden, Antippen = aktive Ebene, Neu, Duplizieren, Umbenennen, Entfernen (Nachfrage, wenn
   die Ebene Striche hat), nach vorne/hinten. Geteilte Ansicht: Leser sehen nur sichtbare Ebenen; beim Korrigieren liegt die sichtbare
   Schrift als `under` darunter.
+
+## 16. Gitarre: Tabs und Akkorde antippen (Dez 2026)
+
+Für das Handy (Pixel 8a, Finger, ohne Stift) gebaut; ohne neue Datenstruktur.
+
+- **Papier:** `tab` (Gitarrentabs: Systeme aus 6 Saiten, Saitenabstand 4 mm, Saitennamen e B G D A E links, A4 hoch 7 Systeme, quer 4)
+  und `chord` (Akkorde: leere Griffbretter, 5 Bünde, A4 hoch 3 × 4, quer 4 × 2). Migration 007, `sync.php`, `PAPERS`. Maße und
+  Geometrie in `js/ink/guitar.js` (`tabLayout`, `chordLayout`, `tabPaper`, `chordPaper`), eingebunden in `paperGeometry`.
+- **Schrift:** `js/ink/glyphs.js` – Einlinien-Schrift (Ziffern, A–Z, a–z, Umlaute, ß, Satz- und Gitarrenzeichen) als Polylinien;
+  `textPolylines(text, x, y, cap, {align, valign})`. Auch die Saitennamen des Tab-Papiers kommen daher.
+- **Setzen = Striche:** Bundzahlen, Taktstriche, Akkordbilder (Name, x/o, Griffpunkte als Spiralen, Barré), Akkordnamen und Text sind
+  gewöhnliche Stiftstriche (Typ `p`, Stiftfarbe). Eine Zahl auf einer Saite bekommt davor einen weißen Strich (`#ffffff`), der die
+  Papierlinie unterbricht. Damit gehen Radierer, Lasso, Rückgängig, Ebenen, PDF, Vorschau, Präsentation und Teilen ohne Sonderfall.
+  Reine, getestete Funktionen: `tabCursorAt`, `chordCursorAt`, `cursorRect`, `cursorPoint`, `placeTabKey`, `placeChord`, `placeText`.
+- **Fläche:** Werkzeug `music` = Tipp-Werkzeug: kein Zeichnen, Ziehen scrollt/zoomt, ein kurzes Antippen (Finger, Stift oder Maus)
+  meldet `'tap'` `{pageId, x, y, page}`. `addStrokes(pageId, strokes)` (aktive Ebene, ein Undo-Schritt), `setMarker({pageId, rect})`
+  (blaue Cursor-Markierung), `ensureVisible(pageId, rect, margin)`, `scrollBy(dy)` (Auto-Scroll).
+- **Oberfläche:** Werkzeug „Gitarre“ (Taste M) öffnet `js/ui/guitar-panel.js` unten: Reiter Tabs (0–15, x h p / \ b ~, Taktstrich,
+  Lücke, Saitenwahl, ← →, weiter → oder ↓), Akkorde (24 Griffe, „Griffbild“ oder „Nur Name“), Text (Titel/Klein); ⌫ = Rückgängig mit
+  Cursor zurück. Einstellungen in `localStorage 'notizen:gitarre'`. „▶ Spielen“ bzw. Seitenmenü „Mitspielen“: Leiste mit Pause, Tempo
+  (`'notizen:mitspielen'`), Seitenanfang; die Ansicht scrollt langsam. Solange gespielt wird oder das Panel offen ist, hält
+  `navigator.wakeLock` den Bildschirm an.
+- **Vorlage:** Konto → Vorlagen → „Musik › Gitarre anlegen“ (`js/ink/gitarre-vorlage.js`): Ordner „Musik“ (vorhandener oben wird
+  benutzt), Notiz „Gitarre“ mit einer Tab-Seite (Jingle Bells Teil 1, Happy Birthday) und einer Akkord-Seite (E, Em, A, Am, C, G, D, Dm).
+- **Tests:** `test/js/guitar.test.mjs`, `test/php/sync_test.php` (`test_sync_guitar_papers`), E2E `test/e2e/guitar.e2e.mjs` (Pixel 7).

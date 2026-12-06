@@ -77,7 +77,7 @@ function sync_clean($kind, $d)
         $pos = isset($d['pos']) ? $d['pos'] : null;
         if (!is_int($pos) && !is_float($pos) || !is_finite((float)$pos)) fail(400, 'invalid', 'pos ungültig.');
         $c['pos'] = (float)$pos;
-        $papers = ['blank', 'lined', 'grid', 'dotted', 'vocab', 'lin1', 'lin2', 'lin3', 'lin4', 'math', 'coord', 'mm', 'music', 'iso'];
+        $papers = ['blank', 'lined', 'grid', 'dotted', 'vocab', 'lin1', 'lin2', 'lin3', 'lin4', 'math', 'coord', 'mm', 'music', 'iso', 'tab', 'chord'];
         $c['paper'] = isset($d['paper']) && in_array($d['paper'], $papers, true) ? $d['paper'] : fail(400, 'invalid', 'Papier ungültig.');
         $c['orient'] = isset($d['orient']) && in_array($d['orient'], ['p', 'l'], true) ? $d['orient'] : fail(400, 'invalid', 'Ausrichtung ungültig.');
         // Format: fehlt bei älteren Clients → null, sync_apply übernimmt dann das gespeicherte Format (neu: A4).

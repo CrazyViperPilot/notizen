@@ -1,0 +1,369 @@
+// Gitarre: Papiersorten „Gitarrentabs“ (tab) und „Akkorde“ (chord), Akkord-Bibliothek und das Setzen von Bundzahlen,
+// Taktstrichen, Akkordbildern, Akkordnamen und Text durch Antippen (Werkzeug „Gitarre“, js/ui/guitar-panel.js).
+// Alles, was gesetzt wird, sind gewöhnliche Stiftstriche (Typ 'p'): Radierer, Lasso, Rückgängig, Ebenen, PDF, Vorschau
+// und geteilte Ansicht funktionieren damit ohne Sonderfall. Alle Maße in Seiteneinheiten (0,1 mm).
+//
+// Cursor (wohin der nächste Tastendruck setzt), je nach Papier:
+//   {kind: 'tab', staff, string, col}  – Tab-Papier: System, Saite (0 = hohe e-Saite oben … 5 = tiefe E-Saite), Spalte
+//   {kind: 'cell', index}              – Akkord-Papier: Kästchen (zeilenweise von links oben)
+//   {kind: 'name', staff, col}         – Akkordname über einem Tab-System
+//   {kind: 'free', x, y}               – sonst: frei an der angetippten Stelle
+
+import { pageDims } from '../config.js';
+import { strokeId } from './codec.js';
+import { textPolylines, textWidth } from './glyphs.js';
+
+export const STRING_NAMES = ['e', 'B', 'G', 'D', 'A', 'E'];   // von oben (hohe e-Saite) nach unten, wie in Tabs üblich
+
+/** Tab-Papier: Linien ab x = left bis w − right, erstes System bei top, Saitenabstand string, Platz zwischen Systemen gap. */
+export const TAB = { left: 180, right: 120, top: 300, string: 40, gap: 170, bottom: 150, step: 50, label: 26, digit: 28 };
+
+/** Akkord-Papier: Kästchen cellW × cellH; darin Name, Leersaiten-Zeile (x/o), Sattel und 5 Bünde. */
+export const CHORD = { top: 150, side: 50, cellW: 650, cellH: 660, string: 70, fret: 80, frets: 5, name: 70, nameY: 120, markY: 175, nutY: 210 };
+
+/** Geometrie des Tab-Papiers: {w, h, x1, x2, staves: [y oben], string, step, cols, staffH}. Spalte c (1…cols) liegt bei x1 + c·step. */
+export function tabLayout(orient, size = 'a4') {
+  const { w, h } = pageDims(size, orient);
+  const x1 = TAB.left, x2 = w - TAB.right;
+  const staffH = 5 * TAB.string;
+  const staves = [];
+  for (let y = TAB.top; y + staffH <= h - TAB.bottom; y += staffH + TAB.gap) staves.push(y);
+  const cols = Math.max(1, Math.floor((x2 - x1) / TAB.step) - 1);
+  return { w, h, x1, x2, staves, string: TAB.string, step: TAB.step, cols, staffH };
+}
+
+/** Geometrie des Akkord-Papiers: {w, h, cols, rows, cells: [{cx, top}]} – cx = Mitte, top = Oberkante eines Kästchens. */
+export function chordLayout(orient, size = 'a4') {
+  const { w, h } = pageDims(size, orient);
+  const cols = Math.max(1, Math.floor((w - 2 * CHORD.side) / CHORD.cellW));
+  const rows = Math.max(1, Math.floor((h - CHORD.top - 100) / CHORD.cellH));
+  const cw = (w - 2 * CHORD.side) / cols;
+  const cells = [];
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) cells.push({ cx: Math.round(CHORD.side + c * cw + cw / 2), top: CHORD.top + r * CHORD.cellH });
+  }
+  return { w, h, cols, rows, cells };
+}
+
+/** Linker Rand, Sattel-y und Breite/Höhe des Griffbretts eines Akkordbilds mit Mitte cx und Oberkante top. */
+export function chordBox(cx, top) {
+  const bw = 5 * CHORD.string, bh = CHORD.frets * CHORD.fret;
+  return { x0: cx - bw / 2, y0: top + CHORD.nutY, w: bw, h: bh };
+}
+
+// ───────────────────────── Akkorde ─────────────────────────
+// frets: von der tiefen E-Saite bis zur hohen e-Saite; -1 = nicht anschlagen (x), 0 = leer (o), n = Bund.
+// barre: {fret, from, to} Saitenindizes (0 = tiefe E). base: erster gezeigter Bund (Standard 1).
+
+export const CHORDS = [
+  { name: 'E', frets: [0, 2, 2, 1, 0, 0] },
+  { name: 'Em', frets: [0, 2, 2, 0, 0, 0] },
+  { name: 'A', frets: [-1, 0, 2, 2, 2, 0] },
+  { name: 'Am', frets: [-1, 0, 2, 2, 1, 0] },
+  { name: 'C', frets: [-1, 3, 2, 0, 1, 0] },
+  { name: 'G', frets: [3, 2, 0, 0, 0, 3] },
+  { name: 'D', frets: [-1, -1, 0, 2, 3, 2] },
+  { name: 'Dm', frets: [-1, -1, 0, 2, 3, 1] },
+  { name: 'F', frets: [1, 3, 3, 2, 1, 1], barre: { fret: 1, from: 0, to: 5 } },
+  { name: 'Fmaj7', frets: [-1, -1, 3, 2, 1, 0] },
+  { name: 'H7', frets: [-1, 2, 1, 2, 0, 2] },
+  { name: 'Hm', frets: [-1, 2, 4, 4, 3, 2], barre: { fret: 2, from: 1, to: 5 } },
+  { name: 'E7', frets: [0, 2, 0, 1, 0, 0] },
+  { name: 'A7', frets: [-1, 0, 2, 0, 2, 0] },
+  { name: 'D7', frets: [-1, -1, 0, 2, 1, 2] },
+  { name: 'G7', frets: [3, 2, 0, 0, 0, 1] },
+  { name: 'C7', frets: [-1, 3, 2, 3, 1, 0] },
+  { name: 'Am7', frets: [-1, 0, 2, 0, 1, 0] },
+  { name: 'Em7', frets: [0, 2, 0, 0, 0, 0] },
+  { name: 'Dsus4', frets: [-1, -1, 0, 2, 3, 3] },
+  { name: 'Dsus2', frets: [-1, -1, 0, 2, 3, 0] },
+  { name: 'Asus4', frets: [-1, 0, 2, 2, 3, 0] },
+  { name: 'Asus2', frets: [-1, 0, 2, 2, 0, 0] },
+  { name: 'Cadd9', frets: [-1, 3, 2, 0, 3, 0] },
+];
+
+export const chordByName = (name) => CHORDS.find((c) => c.name === name) || null;
+
+// ───────────────────────── Striche ─────────────────────────
+
+const INK = 128;      // Druckwert der Schrift (Stärke „Mittel“ → etwa 0,7 mm Linie)
+const FULL = 255;
+
+/** Polylinie [x0, y0, x1, y1, …] → Stiftstrich. */
+function stroke(poly, color, width = 1, p = INK) {
+  const pts = new Int32Array((poly.length / 2) * 3);
+  for (let i = 0, j = 0; i < poly.length; i += 2, j += 3) {
+    pts[j] = Math.round(poly[i]); pts[j + 1] = Math.round(poly[i + 1]); pts[j + 2] = p;
+  }
+  return { id: strokeId(), type: 'p', color, width, pts };
+}
+
+function textStrokes(text, x, y, cap, color, opts) {
+  return textPolylines(text, x, y, cap, opts).map((poly) => stroke(poly, color, 1, opts && opts.p ? opts.p : INK));
+}
+
+/** Gefüllter Kreis (Griffpunkt) als Spirale eines dicken Strichs. */
+function disc(x, y, r, color) {
+  const inner = Math.max(0, r - 9.6);   // halbe Strichbreite bei Stärke „Dick“ und vollem Druck
+  const turns = Math.max(1, Math.ceil(inner / 9));
+  const poly = [];
+  const n = turns * 16;
+  for (let i = 0; i <= n; i++) {
+    const a = (i / 16) * Math.PI * 2;
+    const rr = inner * (1 - i / n);
+    poly.push(x + rr * Math.cos(a), y + rr * Math.sin(a));
+  }
+  return stroke(poly, color, 2, FULL);
+}
+
+function ringStroke(x, y, r, color) {
+  const poly = [];
+  for (let i = 0; i <= 24; i++) { const a = (i / 24) * Math.PI * 2; poly.push(x + r * Math.cos(a), y + r * Math.sin(a)); }
+  return stroke(poly, color, 1, INK);
+}
+
+/** Weißer Balken hinter einer Zahl auf einer Saite: unterbricht die Papierlinie, damit die Zahl lesbar ist. */
+function knockout(x0, x1, y) {
+  return stroke([x0, y, x1, y], '#ffffff', 2, FULL);
+}
+
+/**
+ * Ein Tab-Zeichen (Bundzahl „0“…„24“ oder h, p, /, \, b, ~, x) mittig auf (x, y), mit Unterbrechung der Saite.
+ */
+export function tabSymbolStrokes(sym, x, y, color = 0) {
+  const s = String(sym);
+  const cap = TAB.digit;
+  const tw = textWidth(s, cap);
+  return [knockout(x - tw / 2 - 5, x + tw / 2 + 5, y), ...textStrokes(s, x, y, cap, color, { align: 'center', valign: 'middle' })];
+}
+
+/** Taktstrich über ein ganzes Tab-System (Oberkante top). */
+export function barLineStrokes(x, top, color = 0) {
+  return [stroke([x, top, x, top + 5 * TAB.string], color, 0, 200)];
+}
+
+/**
+ * Akkordbild: Name, x/o über den Leersaiten, Griffpunkte, Barré; mit `box` zusätzlich Saiten, Bünde und Sattel
+ * (auf dem Akkord-Papier sind die schon vorgedruckt). cx = Mitte, top = Oberkante (wie die Kästchen des Akkord-Papiers).
+ */
+export function chordDiagramStrokes(chord, cx, top, { box = false, color = 0 } = {}) {
+  const out = [];
+  const b = chordBox(cx, top);
+  const base = chord.base > 1 ? chord.base : 1;
+  if (box) {
+    for (let i = 0; i < 6; i++) out.push(stroke([b.x0 + i * CHORD.string, b.y0, b.x0 + i * CHORD.string, b.y0 + b.h], color, 0, INK));
+    for (let f = 1; f <= CHORD.frets; f++) out.push(stroke([b.x0, b.y0 + f * CHORD.fret, b.x0 + b.w, b.y0 + f * CHORD.fret], color, 0, INK));
+    out.push(stroke([b.x0, b.y0, b.x0 + b.w, b.y0], color, base > 1 ? 0 : 2, base > 1 ? INK : FULL));
+  }
+  out.push(...textStrokes(chord.name, cx, top + CHORD.nameY, CHORD.name, color, { align: 'center', p: 170 }));
+  if (base > 1) out.push(...textStrokes(base + 'fr', b.x0 - 14, b.y0 + CHORD.fret / 2, 26, color, { align: 'right', valign: 'middle' }));
+  const my = top + CHORD.markY;
+  chord.frets.forEach((f, i) => {
+    const x = b.x0 + i * CHORD.string;
+    if (f < 0) {
+      const r = 13;
+      out.push(stroke([x - r, my - r, x + r, my + r], color, 1, INK), stroke([x + r, my - r, x - r, my + r], color, 1, INK));
+    } else if (f === 0) {
+      out.push(ringStroke(x, my, 13, color));
+    } else if (!(chord.barre && chord.barre.fret === f && i >= chord.barre.from && i <= chord.barre.to)) {
+      out.push(disc(x, b.y0 + (f - base + 0.5) * CHORD.fret, 22, color));
+    }
+  });
+  if (chord.barre) {
+    const { fret, from, to } = chord.barre;
+    const y = b.y0 + (fret - base + 0.5) * CHORD.fret;
+    const xa = b.x0 + from * CHORD.string, xb = b.x0 + to * CHORD.string;
+    out.push(stroke([xa, y - 12, xb, y - 12, xb, y, xa, y, xa, y + 12, xb, y + 12], color, 2, FULL));
+  }
+  return out;
+}
+
+// ───────────────────────── Cursor und Setzen ─────────────────────────
+
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const dimsOf = (page) => pageDims(page.size, page.orient);
+
+/** Nächstes Tab-System zu y (oder -1). */
+function staffAt(L, uy) {
+  let best = -1, bd = Infinity;
+  L.staves.forEach((top, i) => {
+    const d = uy < top ? top - uy : uy > top + L.staffH ? uy - top - L.staffH : 0;
+    if (d < bd) { bd = d; best = i; }
+  });
+  return bd <= TAB.gap ? best : -1;
+}
+
+const colAt = (L, ux) => clamp(Math.round((ux - L.x1) / L.step), 1, L.cols);
+
+/** Cursor für Tab-Eingaben an der angetippten Stelle (ux, uy) einer Seite {paper, orient, size}. */
+export function tabCursorAt(page, ux, uy) {
+  if (page.paper === 'tab') {
+    const L = tabLayout(page.orient, page.size);
+    const staff = staffAt(L, uy);
+    if (staff >= 0) {
+      const string = clamp(Math.round((uy - L.staves[staff]) / L.string), 0, 5);
+      return { kind: 'tab', staff, string, col: colAt(L, ux) };
+    }
+  }
+  return { kind: 'free', x: Math.round(ux), y: Math.round(uy) };
+}
+
+/** Cursor für Akkorde: auf dem Akkord-Papier ein Kästchen (Bild), über einem Tab-System die Namenszeile, sonst frei. */
+export function chordCursorAt(page, ux, uy, mode = 'diagram') {
+  if (page.paper === 'chord' && mode === 'diagram') {
+    const L = chordLayout(page.orient, page.size);
+    let best = 0, bd = Infinity;
+    L.cells.forEach((c, i) => {
+      const d = Math.hypot(c.cx - ux, c.top + CHORD.cellH / 2 - uy);
+      if (d < bd) { bd = d; best = i; }
+    });
+    return { kind: 'cell', index: best };
+  }
+  if (page.paper === 'tab' && mode === 'name') {
+    const L = tabLayout(page.orient, page.size);
+    const staff = staffAt(L, uy);
+    if (staff >= 0) return { kind: 'name', staff, col: colAt(L, ux) };
+  }
+  return { kind: 'free', x: Math.round(ux), y: Math.round(uy) };
+}
+
+/** Rechteck des Cursors [x, y, w, h] in Seiteneinheiten (für die Markierung auf dem Bildschirm). */
+export function cursorRect(page, c, { mode = 'tab' } = {}) {
+  if (c.kind === 'tab') {
+    const L = tabLayout(page.orient, page.size);
+    const x = L.x1 + c.col * L.step, y = L.staves[c.staff] + c.string * L.string;
+    return [x - 24, y - 18, 48, 36];
+  }
+  if (c.kind === 'name') {
+    const L = tabLayout(page.orient, page.size);
+    const x = L.x1 + c.col * L.step, top = L.staves[c.staff];
+    return [x - 24, top - 110, 140, 80];
+  }
+  if (c.kind === 'cell') {
+    const cell = chordLayout(page.orient, page.size).cells[c.index];
+    if (cell) return [cell.cx - CHORD.cellW / 2 + 40, cell.top + 20, CHORD.cellW - 80, CHORD.cellH - 50];
+  }
+  if (mode === 'diagram') return [c.x - 200, c.y, 400, CHORD.nutY + CHORD.frets * CHORD.fret + 20];
+  if (mode === 'text' || mode === 'name') return [c.x - 6, c.y - 70, 160, 90];
+  return [c.x - 24, c.y - 18, 48, 36];
+}
+
+/**
+ * Eine Taste des Tab-Felds am Cursor setzen. key: {type: 'fret'|'sym', value} | {type: 'bar'} | {type: 'space'}.
+ * advance 'right' (nächste Spalte) oder 'down' (nächste Saite, gleiche Spalte – für Akkorde in Tabs).
+ * Rückgabe {strokes, next} (next = Cursor danach; am Zeilenende geht es im nächsten System weiter).
+ */
+export function placeTabKey(page, c, key, { color = 0, advance = 'right' } = {}) {
+  const strokes = [];
+  if (c.kind === 'tab') {
+    const L = tabLayout(page.orient, page.size);
+    const top = L.staves[c.staff];
+    const x = L.x1 + c.col * L.step, y = top + c.string * L.string;
+    if (key.type === 'fret' || key.type === 'sym') strokes.push(...tabSymbolStrokes(key.value, x, y, color));
+    else if (key.type === 'bar') strokes.push(...barLineStrokes(x, top, color));
+    let next;
+    if (advance === 'down' && (key.type === 'fret' || key.type === 'sym') && c.string < 5) next = { ...c, string: c.string + 1 };
+    else if (advance === 'down' && (key.type === 'fret' || key.type === 'sym')) next = stepCol({ ...c, string: 0 }, L);
+    else next = stepCol(c, L);
+    return { strokes, next };
+  }
+  const { w, h } = dimsOf(page);
+  if (key.type === 'fret' || key.type === 'sym') strokes.push(...tabSymbolStrokes(key.value, c.x, c.y, color));
+  else if (key.type === 'bar') strokes.push(...barLineStrokes(c.x, c.y - 100, color));
+  const down = advance === 'down' && (key.type === 'fret' || key.type === 'sym');
+  return { strokes, next: { kind: 'free', x: down ? c.x : clamp(c.x + TAB.step, 0, w), y: down ? clamp(c.y + TAB.string, 0, h) : c.y } };
+}
+
+function stepCol(c, L) {
+  if (c.col < L.cols) return { ...c, col: c.col + 1 };
+  if (c.staff < L.staves.length - 1) return { ...c, staff: c.staff + 1, col: 1 };
+  return c;
+}
+
+/**
+ * Akkord am Cursor setzen. mode 'diagram' (Akkordbild) oder 'name' (nur der Name, z. B. über einem Tab-System).
+ * Rückgabe {strokes, next}.
+ */
+export function placeChord(page, c, chord, { mode = 'diagram', color = 0 } = {}) {
+  if (c.kind === 'cell') {
+    const L = chordLayout(page.orient, page.size);
+    const cell = L.cells[c.index];
+    if (!cell) return { strokes: [], next: c };
+    const strokes = mode === 'name'
+      ? textStrokes(chord.name, cell.cx, cell.top + CHORD.nameY, CHORD.name, color, { align: 'center', p: 170 })
+      : chordDiagramStrokes(chord, cell.cx, cell.top, { box: false, color });
+    return { strokes, next: { kind: 'cell', index: Math.min(L.cells.length - 1, c.index + 1) } };
+  }
+  if (c.kind === 'name') {
+    const L = tabLayout(page.orient, page.size);
+    const x = L.x1 + c.col * L.step, base = L.staves[c.staff] - 45;
+    const strokes = textStrokes(chord.name, x - 10, base, 50, color, { p: 170 });
+    const span = Math.ceil((textWidth(chord.name, 50) + 60) / L.step);
+    let next = { ...c, col: c.col + Math.max(2, span) };
+    if (next.col > L.cols) next = c.staff < L.staves.length - 1 ? { ...c, staff: c.staff + 1, col: 1 } : { ...c, col: L.cols };
+    return { strokes, next };
+  }
+  const { w } = dimsOf(page);
+  if (mode === 'name') {
+    const strokes = textStrokes(chord.name, c.x, c.y, 50, color, { p: 170 });
+    return { strokes, next: { ...c, x: clamp(Math.round(c.x + textWidth(chord.name, 50) + 70), 0, w) } };
+  }
+  const strokes = chordDiagramStrokes(chord, c.x, c.y, { box: true, color });
+  return { strokes, next: { ...c, x: clamp(c.x + 480, 0, w) } };
+}
+
+/** Text (z. B. Liedtitel) mit Versalhöhe `cap` linksbündig an der Cursorstelle; danach eine Zeile tiefer. */
+export function placeText(page, c, text, { cap = 50, color = 0 } = {}) {
+  const pt = cursorPoint(page, c);
+  const { h } = dimsOf(page);
+  const strokes = textStrokes(text, pt.x, pt.y, cap, color, { p: 170 });
+  return { strokes, next: { kind: 'free', x: pt.x, y: clamp(Math.round(pt.y + cap * 1.9), 0, h) } };
+}
+
+/** Punkt (x, y) eines Cursors in Seiteneinheiten. */
+export function cursorPoint(page, c) {
+  if (c.kind === 'tab' || c.kind === 'name') {
+    const L = tabLayout(page.orient, page.size);
+    const x = L.x1 + c.col * L.step;
+    return c.kind === 'tab' ? { x, y: L.staves[c.staff] + c.string * L.string } : { x, y: L.staves[c.staff] - 45 };
+  }
+  if (c.kind === 'cell') {
+    const cell = chordLayout(page.orient, page.size).cells[c.index];
+    return cell ? { x: cell.cx, y: cell.top + CHORD.nameY } : { x: 0, y: 0 };
+  }
+  return { x: c.x, y: c.y };
+}
+
+// ───────────────────────── Papier ─────────────────────────
+
+/** Liniensegmente des Tab-Papiers: {lines, strong} (je 4 Zahlen pro Segment). Saitennamen als kräftige Linien. */
+export function tabPaper(orient, size) {
+  const L = tabLayout(orient, size);
+  const lines = [], strong = [];
+  for (const top of L.staves) {
+    for (let s = 0; s < 6; s++) lines.push(L.x1, top + s * L.string, L.x2, top + s * L.string);
+    strong.push(L.x1, top, L.x1, top + L.staffH, L.x2, top, L.x2, top + L.staffH);
+    STRING_NAMES.forEach((n, s) => {
+      for (const poly of textPolylines(n, L.x1 - 45, top + s * L.string, TAB.label, { align: 'center', valign: 'middle' })) segments(poly, strong);
+    });
+  }
+  return { lines, strong };
+}
+
+/** Liniensegmente des Akkord-Papiers: leere Griffbretter (Saiten, Bünde; Sattel kräftig). */
+export function chordPaper(orient, size) {
+  const L = chordLayout(orient, size);
+  const lines = [], strong = [];
+  for (const cell of L.cells) {
+    const b = chordBox(cell.cx, cell.top);
+    for (let i = 0; i < 6; i++) lines.push(b.x0 + i * CHORD.string, b.y0, b.x0 + i * CHORD.string, b.y0 + b.h);
+    for (let f = 1; f <= CHORD.frets; f++) lines.push(b.x0, b.y0 + f * CHORD.fret, b.x0 + b.w, b.y0 + f * CHORD.fret);
+    strong.push(b.x0, b.y0, b.x0 + b.w, b.y0, b.x0, b.y0 + 3, b.x0 + b.w, b.y0 + 3);
+  }
+  return { lines, strong };
+}
+
+function segments(poly, out) {
+  if (poly.length === 2) { out.push(poly[0], poly[1], poly[0] + 1, poly[1]); return; }
+  for (let i = 2; i < poly.length; i += 2) out.push(poly[i - 2], poly[i - 1], poly[i], poly[i + 1]);
+}

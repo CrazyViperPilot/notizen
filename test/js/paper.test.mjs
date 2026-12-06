@@ -23,8 +23,8 @@ const inside = (list, w, h) => list.every(([x1, y1, x2, y2]) =>
 const onEdge = ([x, y], w, h) => Math.abs(x) < EPS || Math.abs(x - w) < EPS || Math.abs(y) < EPS || Math.abs(y - h) < EPS;
 const close = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg}: ${a} ≈ ${b}`);
 
-test('PAPERS und PAPER_NAMES: vier neue Sorten hinten angehängt, alle benannt, keine Dubletten', () => {
-  assert.deepEqual(PAPERS.slice(-4), NEW);
+test('PAPERS und PAPER_NAMES: vier neue Sorten vor den Gitarren-Sorten, alle benannt, keine Dubletten', () => {
+  assert.deepEqual(PAPERS.slice(-6, -2), NEW);
   assert.equal(new Set(PAPERS).size, PAPERS.length, 'keine doppelten Codes');
   for (const p of PAPERS) assert.equal(typeof PAPER_NAMES[p], 'string', `Name für ${p}`);
   assert.equal(PAPER_NAMES.coord, 'Koordinatensystem');
