@@ -233,3 +233,33 @@ import { gapShift as _gapShift, tabLayout as _tl, placeTabKey as _ptk } from '..
   assert.equal(_gapShift(page, { kind: 'free', x: 1, y: 1 }, []), null);
   console.log('gapShift ok');
 }
+
+import { gapClose as _gapClose } from '../../js/ink/guitar.js';
+{
+  const assert = (await import('node:assert/strict')).default;
+  const page = { paper: 'tab', orient: 'portrait', size: 'a4' };
+  const L = _tl('portrait', 'a4');
+  let n = 0;
+  const note = (staff, col) => _ptk(page, { kind: 'tab', staff, string: 2, col }, { type: 'fret', value: '5' }).strokes.map((s) => ({ ...s, id: 'c' + n++ }));
+  const all = [...note(0, 3), ...note(0, 5), ...note(0, L.cols - 3), ...note(1, 1), ...note(1, 2)];
+  // Einfügen bei Spalte 4, dann Schließen bei Spalte 4 → wieder wie vorher
+  const ins = _gapShift(page, { kind: 'tab', staff: 0, string: 0, col: 4 }, all);
+  const after = [...all.filter((s) => !ins.ids.has(s.id)), ...ins.add];
+  assert.equal(_gapClose(page, { kind: 'tab', staff: 0, string: 0, col: 3 }, after).err, 'notEmpty');
+  const cl = _gapClose(page, { kind: 'tab', staff: 0, string: 0, col: 4 }, after);
+  const back2 = [...after.filter((s) => !cl.ids.has(s.id)), ...cl.add];
+  const key = (arr) => arr.map((s) => s.id + ':' + Array.from(s.pts).join(',')).sort().join('|');
+  assert.equal(key(back2), key(all), 'Schließen macht Einfügen rückgängig');
+  assert.equal(cl.full, false);
+  // volles System: Spalte 1 des nächsten Systems rückt in die letzte Spalte nach
+  const f = [...note(0, 2), ...note(0, L.cols), ...note(1, 1), ...note(1, 3)];
+  const c3 = _gapClose(page, { kind: 'tab', staff: 0, string: 0, col: 1 }, f);
+  const m = c3.add.find((s) => s.id === f.find((x) => x.id.startsWith('c') && x.pts[1] > L.staves[1] - 20).id);
+  assert.ok(m.pts[1] < L.staves[1] - 20, 'nach oben gerückt');
+  // Fortsetzung von der vorigen Seite: Spalte 1 von System 1 wandert hoch
+  const nx = note(0, 1);
+  const c2 = _gapClose(page, null, [...nx, ...note(0, 2)], { continued: true });
+  assert.equal(c2.up.length, nx.length);
+  assert.equal(c2.up[0].pts[1] - nx[0].pts[1], L.staves[L.staves.length - 1] - L.staves[0]);
+  console.log('gapClose ok');
+}

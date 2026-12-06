@@ -468,3 +468,44 @@ export function gapShift(page, c, strokes) {
   }
   return { ids, add, spill };
 }
+
+/**
+ * Lücke schließen (Gegenstück zu gapShift): die Cursorspalte muss im System leer sein; alles rechts davon rückt eine
+ * Spalte nach links. War das System bis zur letzten Spalte voll, rückt Spalte 1 des nächsten Systems in die letzte Spalte
+ * nach (und dessen Rest nach links) – fortlaufend wie beim Einfügen.
+ * continued: true = Fortsetzung von der Seite davor (System 1, Spalte 1 wandert dorthin: up, umgerechnet aufs letzte System).
+ * Rückgabe {ids, add, up, full (letztes System war voll → auf der nächsten Seite weitermachen)} | {err} | null.
+ */
+export function gapClose(page, c, strokes, { continued = false } = {}) {
+  if (page.paper !== 'tab' || (!continued && (!c || c.kind !== 'tab'))) return null;
+  const L = tabLayout(page.orient, page.size);
+  const last = L.staves.length - 1;
+  const info = strokes.map((s) => {
+    const b = bbox(s);
+    const cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2;
+    const staff = L.staves.findIndex((t) => cy >= t - L.string && cy <= t + L.staffH + L.string);
+    return { s, staff, col: Math.round((cx - L.x1) / L.step) };
+  });
+  const move = (s, dx, dy) => {
+    const pts = Int32Array.from(s.pts);
+    for (let i = 0; i < pts.length; i += 3) { pts[i] += dx; pts[i + 1] += dy; }
+    return { id: s.id, type: s.type, color: s.color, width: s.width, pts };
+  };
+  let staff = continued ? 0 : c.staff, from = continued ? 1 : c.col;
+  if (!continued && info.some((it) => it.staff === staff && it.col === from)) return { err: 'notEmpty' };
+  const ids = new Set(), add = [], up = [];
+  let full = false;
+  for (let first = !continued; ; first = false) {
+    full = info.some((it) => it.staff === staff && it.col >= L.cols);
+    for (const it of info) {
+      if (it.staff !== staff || it.col < from) continue;
+      ids.add(it.s.id);
+      if (it.col > from || first) add.push(move(it.s, -L.step, 0));
+      else if (staff > 0) add.push(move(it.s, (L.cols - it.col) * L.step, L.staves[staff - 1] - L.staves[staff]));
+      else up.push(move(it.s, (L.cols - it.col) * L.step, L.staves[last] - L.staves[0]));
+    }
+    if (!full || staff >= last) break;
+    staff++; from = 1;
+  }
+  return { ids, add, up, full: full && staff === last };
+}

@@ -1,6 +1,6 @@
 // Gitarre im Editor (Werkzeug „Gitarre“): Panel unten mit drei Reitern. Auf die Seite tippen setzt den Cursor (blaue
 // Markierung), die Tasten setzen am Cursor und rücken weiter. Gesetzt werden gewöhnliche Striche (js/ink/guitar.js).
-//   Tabs    – Bundzahlen 0–15, Zeichen (x h p / \ ~ b), Taktstrich, Lücke, ⇥ Lücke einfügen (ab Cursor alles eine Spalte nach rechts); Saite wählen (e B G D A E), Spalte ← →,
+//   Tabs    – Bundzahlen 0–15, Zeichen (x h p / \ ~ b), Taktstrich, Lücke, ⇥ Lücke einfügen / ⇤ schließen (ab Cursor alles eine Spalte nach rechts bzw. links); Saite wählen (e B G D A E), Spalte ← →,
 //             weiter nach rechts (Melodie) oder nach unten (Akkord in Tabs)
 //   Akkorde – Akkordbild (auf dem Akkord-Papier ins nächste Kästchen) oder nur der Name (z. B. über dem Tab-System)
 //   Text    – Liedtitel und Notizen in Druckschrift
@@ -18,7 +18,7 @@
 import { h, promptText, dialog } from './dom.js';
 import {
   CHORDS, STRING_NAMES, tabCursorAt, chordCursorAt, cursorRect, cursorPoint, placeTabKey, placeChord, placeText, tabLayout, chordLayout,
-  titleZone, titleStrokes, inTitleZone, cursorHit, gapShift,
+  titleZone, titleStrokes, inTitleZone, cursorHit, gapShift, gapClose,
 } from '../ink/guitar.js';
 
 const PREFS_KEY = 'notizen:gitarre';
@@ -162,6 +162,33 @@ export function createGuitarPanel(parent, { surface, getPage, getColor, getMeta 
     if (made) toast('Überlauf auf eine neue Seite gesetzt.');
   }
 
+  /** Lücke schließen: leere Spalte am Cursor entfernen, alles dahinter (auch auf Folgeseiten) rückt nach links. */
+  function closeGap() {
+    if (!ensureCursor()) return;
+    const strokesOf = (id) => { const all = []; surface.changeStrokes(id, (s) => { all.push(s); return false; }); return all; };
+    const same = (np) => np && np.paper === 'tab' && np.orient === cur.page.orient && np.size === cur.page.size;
+    const g = gapClose(cur.page, cur.c, strokesOf(cur.pageId));
+    if (!g) { toast('Zuerst auf ein Tab-System tippen.'); return; }
+    if (g.err) { toast('In dieser Spalte steht etwas – nur eine leere Spalte lässt sich schließen.'); return; }
+    if (!g.ids.size) { toast('Dahinter steht nichts – keine Lücke zu schließen.'); return; }
+    const steps = [{ pageId: cur.pageId, ids: g.ids, add: g.add }];
+    let full = g.full, pageId = cur.pageId;
+    while (full) {
+      const next = nextPage(pageId);
+      if (!same(next && getPage(next))) break;
+      const h2 = gapClose(getPage(next), null, strokesOf(next), { continued: true });
+      if (!h2.ids.size) break;
+      steps[steps.length - 1].add.push(...h2.up);
+      steps.push({ pageId: next, ids: h2.ids, add: h2.add });
+      full = h2.full; pageId = next;
+    }
+    let n = 0;
+    for (const st2 of steps) if (surface.changeStrokes(st2.pageId, (s) => st2.ids.has(s.id), st2.add) !== null) n++;
+    surface.groupHistory(n);
+    back.push(cur);
+    showMarker();
+  }
+
   /** Titel des Blatts (Tab- und Akkord-Papier): Titelzeile neu schreiben, als meta.title (und Lesezeichen) merken. */
   async function editTitle(pageId) {
     pageId = pageId || (cur && cur.pageId) || surface.currentPageId();
@@ -287,6 +314,7 @@ export function createGuitarPanel(parent, { surface, getPage, getColor, getMeta 
       SYMS.map(([s, t]) => btn(s, () => pressTab({ type: 'sym', value: s }), { title: t, className: 'gp-key gp-sym' })),
       btn('|', () => pressTab({ type: 'bar' }), { title: 'Taktstrich', className: 'gp-key gp-sym' }),
       btn('␣', () => pressTab({ type: 'space' }), { title: 'Lücke (eine Spalte weiter)', className: 'gp-key gp-sym' }),
+      btn('⇤', () => closeGap(), { title: 'Lücke schließen: leere Spalte am Cursor entfernen, Rest rückt nach links', className: 'gp-key gp-sym' }),
       btn('⇥', () => insertGap(), { title: 'Lücke einfügen: ab Cursor alles eine Spalte nach rechts schieben', className: 'gp-key gp-sym' }),
       btn('⌫', () => undoLast(), { title: 'Zuletzt Gesetztes zurücknehmen', className: 'gp-key gp-sym gp-del' })));
 
