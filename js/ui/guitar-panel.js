@@ -1,6 +1,6 @@
 // Gitarre im Editor (Werkzeug „Gitarre“): Panel unten mit drei Reitern. Auf die Seite tippen setzt den Cursor (blaue
 // Markierung), die Tasten setzen am Cursor und rücken weiter. Gesetzt werden gewöhnliche Striche (js/ink/guitar.js).
-//   Tabs    – Bundzahlen 0–15, Zeichen (x h p / \ ~ b), Taktstrich, Lücke; Saite wählen (e B G D A E), Spalte ← →,
+//   Tabs    – Bundzahlen 0–15, Zeichen (x h p / \ ~ b), Taktstrich, Lücke, ⇥ Lücke einfügen (ab Cursor alles eine Spalte nach rechts); Saite wählen (e B G D A E), Spalte ← →,
 //             weiter nach rechts (Melodie) oder nach unten (Akkord in Tabs)
 //   Akkorde – Akkordbild (auf dem Akkord-Papier ins nächste Kästchen) oder nur der Name (z. B. über dem Tab-System)
 //   Text    – Liedtitel und Notizen in Druckschrift
@@ -18,7 +18,7 @@
 import { h, promptText, dialog } from './dom.js';
 import {
   CHORDS, STRING_NAMES, tabCursorAt, chordCursorAt, cursorRect, cursorPoint, placeTabKey, placeChord, placeText, tabLayout, chordLayout,
-  titleZone, titleStrokes, inTitleZone, cursorHit,
+  titleZone, titleStrokes, inTitleZone, cursorHit, gapShift,
 } from '../ink/guitar.js';
 
 const PREFS_KEY = 'notizen:gitarre';
@@ -123,6 +123,20 @@ export function createGuitarPanel(parent, { surface, getPage, getColor, getMeta 
     const n = surface.changeStrokes(cur.pageId, cursorHit(cur.page, cur.c, { mode: markMode() }));
     if (!n) { toast('An der markierten Stelle steht nichts.'); return; }
     back.push(cur);
+    showMarker();
+  }
+
+  /** Lücke am Cursor: alles ab dieser Spalte im System eine Spalte nach rechts schieben (zum Nachtragen). */
+  function insertGap() {
+    if (!ensureCursor()) return;
+    const g = gapShift(cur.page, cur.c);
+    if (!g) { toast('Zuerst auf ein Tab-System tippen.'); return; }
+    // changeStrokes ruft die Prüffunktion vor dem Hinzufügen auf: moved ist dann gefüllt (ein Undo-Schritt)
+    const moved = [];
+    const n = surface.changeStrokes(cur.pageId, (s) => { if (!g.match(s)) return false; moved.push(g.shift(s)); return true; }, moved);
+    if (!n) { toast('Ab hier steht nichts – Lücke nicht nötig.'); return; }
+    back.push(cur);
+    if (moved.some((s) => { for (let i = 0; i < s.pts.length; i += 3) if (s.pts[i] > g.edge) return true; return false; })) toast('Achtung: Am Zeilenende ragt etwas über den Rand.');
     showMarker();
   }
 
@@ -248,6 +262,7 @@ export function createGuitarPanel(parent, { surface, getPage, getColor, getMeta 
       SYMS.map(([s, t]) => btn(s, () => pressTab({ type: 'sym', value: s }), { title: t, className: 'gp-key gp-sym' })),
       btn('|', () => pressTab({ type: 'bar' }), { title: 'Taktstrich', className: 'gp-key gp-sym' }),
       btn('␣', () => pressTab({ type: 'space' }), { title: 'Lücke (eine Spalte weiter)', className: 'gp-key gp-sym' }),
+      btn('⇥', () => insertGap(), { title: 'Lücke einfügen: ab Cursor alles eine Spalte nach rechts schieben', className: 'gp-key gp-sym' }),
       btn('⌫', () => undoLast(), { title: 'Zuletzt Gesetztes zurücknehmen', className: 'gp-key gp-sym gp-del' })));
 
   // Akkorde

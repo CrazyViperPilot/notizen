@@ -206,3 +206,18 @@ test('Löschen am Cursor: trifft genau die Note (mit Unterbrechung), nicht die N
   assert.ok(chord.every(ch));
   assert.ok(!other.some(ch));
 });
+
+import { gapShift as _gapShift, tabLayout as _tl, placeTabKey as _ptk } from '../../js/ink/guitar.js';
+{
+  const page = { paper: 'tab', orient: 'portrait', size: 'a4' };
+  const L = _tl('portrait', 'a4');
+  const a = _ptk(page, { kind: 'tab', staff: 0, string: 2, col: 3 }, { type: 'fret', value: '5' }).strokes;
+  const b = _ptk(page, { kind: 'tab', staff: 0, string: 2, col: 5 }, { type: 'fret', value: '7' }).strokes;
+  const g = _gapShift(page, { kind: 'tab', staff: 0, string: 0, col: 4 });
+  const assert = (await import('node:assert/strict')).default;
+  assert.ok(a.every((s) => !g.match(s)), 'vor dem Cursor bleibt');
+  assert.ok(b.every((s) => g.match(s)), 'ab Cursor rückt');
+  assert.equal(g.shift(b[0]).pts[0], b[0].pts[0] + L.step);
+  assert.equal(_gapShift(page, { kind: 'free', x: 1, y: 1 }), null);
+  console.log('gapShift ok');
+}

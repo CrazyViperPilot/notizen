@@ -428,3 +428,27 @@ function segments(poly, out) {
   if (poly.length === 2) { out.push(poly[0], poly[1], poly[0] + 1, poly[1]); return; }
   for (let i = 2; i < poly.length; i += 2) out.push(poly[i - 2], poly[i - 1], poly[i], poly[i + 1]);
 }
+
+/**
+ * Lücke einfügen: alles im Tab-System des Cursors ab der Cursorspalte (Mitte x ≥ Spaltenmitte − step/2) rückt eine
+ * Spalte nach rechts. Rückgabe {match(stroke) → true für zu verschiebende Striche, shift(stroke) → verschobene Kopie}
+ * oder null (kein Tab-Cursor). Notiz: was über den rechten Rand rückt, bleibt (sichtbar) stehen – ein Hinweis genügt.
+ */
+export function gapShift(page, c) {
+  if (!c || c.kind !== 'tab' || page.paper !== 'tab') return null;
+  const L = tabLayout(page.orient, page.size);
+  const top = L.staves[c.staff];
+  const x0 = L.x1 + c.col * L.step - L.step / 2;
+  const y0 = top - L.string, y1 = top + L.staffH + L.string;
+  const match = (s) => {
+    const b = bbox(s);
+    const cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2;
+    return cx >= x0 && cx <= L.x2 + L.step && cy >= y0 && cy <= y1;
+  };
+  const shift = (s) => {
+    const pts = Int32Array.from(s.pts);
+    for (let i = 0; i < pts.length; i += 3) pts[i] += L.step;
+    return { id: s.id, type: s.type, color: s.color, width: s.width, pts };
+  };
+  return { match, shift, edge: L.x2 };
+}
