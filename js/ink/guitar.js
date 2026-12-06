@@ -353,13 +353,14 @@ export function titleZone(page) {
   return null;
 }
 
-/** Striche eines Titels auf der Titelzeile (Schrift wird kleiner, wenn der Text zu lang ist). */
+/** Striche eines Titels, mittig auf der Titelzeile (Schrift wird kleiner, wenn der Text zu lang ist). */
 export function titleStrokes(page, text, color = 0) {
   const z = titleZone(page);
   if (!z || !String(text).trim()) return [];
   const t = String(text).trim();
   const cap = Math.max(24, Math.min(z.cap, (z.cap * (z.x1 - z.x)) / Math.max(1, textWidth(t, z.cap))));
-  return textStrokes(t, z.x, z.base, cap, color, { p: 170 });
+  const x = Math.round((z.x + z.x1 - textWidth(t, cap)) / 2);   // mittig über der Seite
+  return textStrokes(t, x, z.base, cap, color, { p: 170 });
 }
 
 /** Liegt ein Strich ganz auf der Titelzeile? (wird beim Ändern des Titels ersetzt) */
