@@ -32,7 +32,7 @@ function readPrefs() {
   } catch { return {}; }
 }
 
-export function createGuitarPanel(parent, { surface, getPage, getColor, getMeta = () => ({}), setMeta = () => {}, onPlay = () => {}, toast = () => {}, onImport = null }) {
+export function createGuitarPanel(parent, { surface, getPage, getColor, getMeta = () => ({}), setMeta = () => {}, onPlay = () => {}, toast = () => {}, onImport = null, nextPage = () => null, addPageAfter = async () => null }) {
   const saved = readPrefs();
   const st = {
     tab: ['tab', 'chord', 'text'].includes(saved.tab) ? saved.tab : 'tab',
@@ -127,17 +127,33 @@ export function createGuitarPanel(parent, { surface, getPage, getColor, getMeta 
   }
 
   /** Lücke am Cursor: alles ab dieser Spalte im System eine Spalte nach rechts schieben (zum Nachtragen). */
-  function insertGap() {
+  async function insertGap() {
     if (!ensureCursor()) return;
-    const all = [];
-    surface.changeStrokes(cur.pageId, (s) => { all.push(s); return false; });   // nur lesen, ändert nichts
-    const g = gapShift(cur.page, cur.c, all);
+    const strokesOf = (id) => { const all = []; surface.changeStrokes(id, (s) => { all.push(s); return false; }); return all; };
+    const g = gapShift(cur.page, cur.c, strokesOf(cur.pageId));
     if (!g) { toast('Zuerst auf ein Tab-System tippen.'); return; }
     if (!g.ids.size) { toast('Ab hier steht nichts – Lücke nicht nötig.'); return; }
     surface.changeStrokes(cur.pageId, (s) => g.ids.has(s.id), g.add);
     back.push(cur);
-    if (g.lost) toast('Achtung: Im letzten System ragt etwas über den Rand.');
     showMarker();
+    // Überlauf aus dem letzten System: auf die nächste Tab-Seite (dort ebenfalls Platz machen), sonst neue Seite
+    let spill = g.spill, pageId = cur.pageId, made = false;
+    while (spill.length) {
+      let next = nextPage(pageId);
+      let np = next && getPage(next);
+      const fits = np && np.paper === 'tab' && np.orient === cur.page.orient && np.size === cur.page.size;
+      if (!fits) {
+        next = await addPageAfter(pageId);
+        np = next && getPage(next);
+        made = true;
+        if (!np) { toast('Neue Seite konnte nicht angelegt werden.'); return; }
+      }
+      const h2 = gapShift(np, { kind: 'tab', staff: 0, string: 0, col: 1 }, fits ? strokesOf(next) : []);
+      surface.changeStrokes(next, (s) => h2.ids.has(s.id), [...spill, ...h2.add]);
+      spill = h2.spill;
+      pageId = next;
+    }
+    if (made) toast('Überlauf auf eine neue Seite gesetzt.');
   }
 
   /** Titel des Blatts (Tab- und Akkord-Papier): Titelzeile neu schreiben, als meta.title (und Lesezeichen) merken. */

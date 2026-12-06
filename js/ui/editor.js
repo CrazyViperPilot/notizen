@@ -375,6 +375,16 @@ export async function mountEditor(el, { noteId }, ctx) {
     setMeta: (id, patch) => track(model.setPageMeta(id, patch)),
     onPlay: () => startPlay(),
     onImport: (pageId, text) => importTabs(pageId, text),
+    nextPage: (id) => { const i = pages.findIndex((x) => x.id === id); return i >= 0 && pages[i + 1] ? pages[i + 1].id : null; },
+    addPageAfter: async (id) => {
+      const p = pages.find((x) => x.id === id);
+      if (!p) return null;
+      await settle();
+      const np = await model.addPage(noteId, id, { paper: 'tab', orient: p.orient, size: p.size || 'a4' });
+      await reloadPages();
+      refreshPageInfo();
+      return np ? np.id : null;
+    },
     toast,
   });
 

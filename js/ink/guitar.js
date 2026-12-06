@@ -433,7 +433,8 @@ function segments(poly, out) {
  * Lücke einfügen: im Tab-System des Cursors rückt alles ab der Cursorspalte eine Spalte nach rechts. Was dabei über die
  * letzte Spalte hinausgeht, wandert an den Anfang des nächsten Systems, dessen Inhalt dafür ebenfalls eine Spalte rückt
  * (fortlaufend, bis nichts mehr überläuft). strokes = alle Striche der Seite.
- * Rückgabe {ids: Set der verschobenen Strich-IDs, add: verschobene Kopien, lost: true wenn das letzte System überläuft}
+ * Rückgabe {ids: Set der verschobenen Strich-IDs, add: verschobene Kopien, spill: was aus dem letzten System überläuft –
+ * schon auf System 1, Spalte 1 umgerechnet, für die nächste Seite (dort mit gapShift(…, {staff 0, col 1}) Platz machen)}
  * oder null (kein Tab-Cursor).
  */
 export function gapShift(page, c, strokes) {
@@ -450,8 +451,8 @@ export function gapShift(page, c, strokes) {
     for (let i = 0; i < pts.length; i += 3) { pts[i] += dx; pts[i + 1] += dy; }
     return { id: s.id, type: s.type, color: s.color, width: s.width, pts };
   };
-  const ids = new Set(), add = [];
-  let staff = c.staff, from = c.col, lost = false;
+  const ids = new Set(), add = [], spill = [];
+  let staff = c.staff, from = c.col;
   for (;;) {
     let over = false;
     for (const it of info) {
@@ -460,10 +461,10 @@ export function gapShift(page, c, strokes) {
       if (it.col + 1 <= L.cols) { add.push(move(it.s, L.step, 0)); continue; }
       over = true;
       if (staff < L.staves.length - 1) add.push(move(it.s, (1 - it.col) * L.step, L.staves[staff + 1] - L.staves[staff]));
-      else { add.push(move(it.s, L.step, 0)); lost = true; }
+      else spill.push(move(it.s, (1 - it.col) * L.step, L.staves[0] - L.staves[staff]));
     }
     if (!over || staff >= L.staves.length - 1) break;
     staff++; from = 1;
   }
-  return { ids, add, lost };
+  return { ids, add, spill };
 }

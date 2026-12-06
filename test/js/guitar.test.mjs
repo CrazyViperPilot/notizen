@@ -224,7 +224,12 @@ import { gapShift as _gapShift, tabLayout as _tl, placeTabKey as _ptk } from '..
   assert.equal(ne.pts[0] - e[0].pts[0], (1 - L.cols) * L.step);
   const nd = g.add.find((s) => s.id === d[0].id);
   assert.equal(nd.pts[0], d[0].pts[0] + L.step, 'nächstes System rückt mit');
-  assert.equal(g.lost, false);
+  assert.equal(g.spill.length, 0);
+  const last = L.staves.length - 1;
+  const z = note(last, L.cols);
+  const g2 = _gapShift(page, { kind: 'tab', staff: last, string: 0, col: 1 }, z);
+  assert.equal(g2.spill.length, z.length, 'letztes System läuft auf die nächste Seite über');
+  assert.equal(g2.spill[0].pts[1] - z[0].pts[1], L.staves[0] - L.staves[last]);
   assert.equal(_gapShift(page, { kind: 'free', x: 1, y: 1 }, []), null);
   console.log('gapShift ok');
 }
