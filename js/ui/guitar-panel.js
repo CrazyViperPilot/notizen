@@ -32,7 +32,7 @@ function readPrefs() {
   } catch { return {}; }
 }
 
-export function createGuitarPanel(parent, { surface, getPage, getColor, getMeta = () => ({}), setMeta = () => {}, onPlay = () => {}, toast = () => {}, onImport = null, nextPage = () => null, addPageAfter = async () => null }) {
+export function createGuitarPanel(parent, { surface, getPage, getColor, getMeta = () => ({}), setMeta = () => {}, onPlay = () => {}, toast = () => {}, onImport = null, nextPage = () => null, addPageAfter = async () => null, removeEmptyPage = async () => {} }) {
   const saved = readPrefs();
   const st = {
     tab: ['tab', 'chord', 'text'].includes(saved.tab) ? saved.tab : 'tab',
@@ -147,9 +147,9 @@ export function createGuitarPanel(parent, { surface, getPage, getColor, getMeta 
       }
       return { steps };
     };
-    let r = plan(), made = false;
+    let r = plan(), made = null;
     if (r.need) {
-      await addPageAfter(r.need);
+      made = await addPageAfter(r.need);
       made = true;
       r = plan();
     }
@@ -157,7 +157,7 @@ export function createGuitarPanel(parent, { surface, getPage, getColor, getMeta 
     let n = 0;
     for (const st2 of r.steps) if (surface.changeStrokes(st2.pageId, (s) => st2.ids.has(s.id), st2.add) !== null) n++;
     surface.groupHistory(n);
-    back.push(cur);
+    back.push(made ? { ...cur, madePage: made } : cur);
     showMarker();
     if (made) toast('Überlauf auf eine neue Seite gesetzt.');
   }
@@ -224,8 +224,11 @@ export function createGuitarPanel(parent, { surface, getPage, getColor, getMeta 
   function undoLast() {
     if (!back.length || !surface.canUndo()) { toast('Nichts zum Zurücknehmen'); return; }
     surface.undo();
-    cur = back.pop();
+    const prev = back.pop();
+    const { madePage, ...rest } = prev;
+    cur = rest;
     showMarker(true);
+    if (madePage) removeEmptyPage(madePage);   // beim Lücke-Einfügen angelegte Seite wieder weg (nur wenn leer)
   }
 
   function setString(i) {

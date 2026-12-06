@@ -385,6 +385,14 @@ export async function mountEditor(el, { noteId }, ctx) {
       refreshPageInfo();
       return np ? np.id : null;
     },
+    removeEmptyPage: async (id) => {
+      await settle();
+      const p = await model.getPage(id);
+      if (!p || pages.length <= 1 || (typeof p.strokes === 'string' && decodeStrokes(p.strokes).length)) return;
+      await model.deletePage(id);
+      await reloadPages();
+      refreshPageInfo();
+    },
     toast,
   });
 
