@@ -130,29 +130,35 @@ export function createGuitarPanel(parent, { surface, getPage, getColor, getMeta 
   async function insertGap() {
     if (!ensureCursor()) return;
     const strokesOf = (id) => { const all = []; surface.changeStrokes(id, (s) => { all.push(s); return false; }); return all; };
-    const g = gapShift(cur.page, cur.c, strokesOf(cur.pageId));
-    if (!g) { toast('Zuerst auf ein Tab-System tippen.'); return; }
-    if (!g.ids.size) { toast('Ab hier steht nichts – Lücke nicht nötig.'); return; }
-    surface.changeStrokes(cur.pageId, (s) => g.ids.has(s.id), g.add);
+    const same = (np) => np && np.paper === 'tab' && np.orient === cur.page.orient && np.size === cur.page.size;
+    // Erst planen (über alle betroffenen Seiten), fehlende Seite vorher anlegen – dann alles setzen, ein Undo-Schritt
+    const plan = () => {
+      const g = gapShift(cur.page, cur.c, strokesOf(cur.pageId));
+      if (!g) return { err: 'Zuerst auf ein Tab-System tippen.' };
+      if (!g.ids.size) return { err: 'Ab hier steht nichts – Lücke nicht nötig.' };
+      const steps = [{ pageId: cur.pageId, ids: g.ids, add: g.add }];
+      let spill = g.spill, pageId = cur.pageId;
+      while (spill.length) {
+        const next = nextPage(pageId);
+        if (!same(next && getPage(next))) return { need: pageId };
+        const h2 = gapShift(getPage(next), { kind: 'tab', staff: 0, string: 0, col: 1 }, strokesOf(next));
+        steps.push({ pageId: next, ids: h2.ids, add: [...spill, ...h2.add] });
+        spill = h2.spill; pageId = next;
+      }
+      return { steps };
+    };
+    let r = plan(), made = false;
+    if (r.need) {
+      await addPageAfter(r.need);
+      made = true;
+      r = plan();
+    }
+    if (r.err || r.need) { toast(r.err || 'Neue Seite konnte nicht angelegt werden.'); return; }
+    let n = 0;
+    for (const st2 of r.steps) if (surface.changeStrokes(st2.pageId, (s) => st2.ids.has(s.id), st2.add) !== null) n++;
+    surface.groupHistory(n);
     back.push(cur);
     showMarker();
-    // Überlauf aus dem letzten System: auf die nächste Tab-Seite (dort ebenfalls Platz machen), sonst neue Seite
-    let spill = g.spill, pageId = cur.pageId, made = false;
-    while (spill.length) {
-      let next = nextPage(pageId);
-      let np = next && getPage(next);
-      const fits = np && np.paper === 'tab' && np.orient === cur.page.orient && np.size === cur.page.size;
-      if (!fits) {
-        next = await addPageAfter(pageId);
-        np = next && getPage(next);
-        made = true;
-        if (!np) { toast('Neue Seite konnte nicht angelegt werden.'); return; }
-      }
-      const h2 = gapShift(np, { kind: 'tab', staff: 0, string: 0, col: 1 }, fits ? strokesOf(next) : []);
-      surface.changeStrokes(next, (s) => h2.ids.has(s.id), [...spill, ...h2.add]);
-      spill = h2.spill;
-      pageId = next;
-    }
     if (made) toast('Überlauf auf eine neue Seite gesetzt.');
   }
 

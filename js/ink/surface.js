@@ -421,14 +421,7 @@ class Surface extends EventTarget {
     this.clearSelection();
     const e = this.history.pop();
     if (!e) return;
-    const P = this.byId.get(e.pageId);
-    if (P) {
-      if (e.type === 'add') P.strokes = P.strokes.filter((s) => s !== e.stroke);
-      else if (e.type === 'layers') this._applyLayerState(P, e.before);
-      else if (e.type === 'replace') P.strokes = e.before.map(restore);
-      else for (const it of [...e.items].sort((a, b) => a.index - b.index)) P.strokes.splice(it.index, 0, it.stroke);
-      this._pageChanged(P, true);
-    }
+    this._undoEntry(e);
     this.redoStack.push(e);
     this._emitHistory();
   }
@@ -437,16 +430,39 @@ class Surface extends EventTarget {
     this.clearSelection();
     const e = this.redoStack.pop();
     if (!e) return;
-    const P = this.byId.get(e.pageId);
-    if (P) {
-      if (e.type === 'add') P.strokes.push(e.stroke);
-      else if (e.type === 'layers') this._applyLayerState(P, e.after);
-      else if (e.type === 'replace') P.strokes = e.after.map(restore);
-      else { const gone = new Set(e.items.map((i) => i.stroke)); P.strokes = P.strokes.filter((s) => !gone.has(s)); }
-      this._pageChanged(P, true);
-    }
+    this._redoEntry(e);
     this.history.push(e);
     this._emitHistory();
+  }
+
+  /** Die letzten n Undo-Schritte (auch auf verschiedenen Seiten) zu einem zusammenfassen. */
+  groupHistory(n) {
+    if (n < 2 || this.history.length < n) return;
+    const items = this.history.splice(this.history.length - n, n);
+    this.history.push({ type: 'group', pageId: items[0].pageId, items });
+    this._emitHistory();
+  }
+
+  _undoEntry(e) {
+    if (e.type === 'group') { for (const it of [...e.items].reverse()) this._undoEntry(it); return; }
+    const P = this.byId.get(e.pageId);
+    if (!P) return;
+    if (e.type === 'add') P.strokes = P.strokes.filter((s) => s !== e.stroke);
+    else if (e.type === 'layers') this._applyLayerState(P, e.before);
+    else if (e.type === 'replace') P.strokes = e.before.map(restore);
+    else for (const it of [...e.items].sort((a, b) => a.index - b.index)) P.strokes.splice(it.index, 0, it.stroke);
+    this._pageChanged(P, true);
+  }
+
+  _redoEntry(e) {
+    if (e.type === 'group') { for (const it of e.items) this._redoEntry(it); return; }
+    const P = this.byId.get(e.pageId);
+    if (!P) return;
+    if (e.type === 'add') P.strokes.push(e.stroke);
+    else if (e.type === 'layers') this._applyLayerState(P, e.after);
+    else if (e.type === 'replace') P.strokes = e.after.map(restore);
+    else { const gone = new Set(e.items.map((i) => i.stroke)); P.strokes = P.strokes.filter((s) => !gone.has(s)); }
+    this._pageChanged(P, true);
   }
 
   // ───── Ebenen (public) ─────
@@ -1391,8 +1407,9 @@ class Surface extends EventTarget {
   }
 
   _dropHistory(pageId) {
-    this.history = this.history.filter((e) => e.pageId !== pageId);
-    this.redoStack = this.redoStack.filter((e) => e.pageId !== pageId);
+    const keep = (e) => (e.type === 'group' ? !e.items.some((it) => it.pageId === pageId) : e.pageId !== pageId);
+    this.history = this.history.filter(keep);
+    this.redoStack = this.redoStack.filter(keep);
   }
 
   _emitHistory() {
