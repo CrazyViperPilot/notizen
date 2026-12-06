@@ -9,11 +9,13 @@
 // Antippen der Titelzeile schreibt den Titel des Blatts (Tab- und Akkord-Papier). Für Finger auf dem Handy gemacht (Pixel 8a):
 // Tasten 44 px, Ziehen auf der Seite scrollt weiterhin, nur ein kurzes Antippen setzt den Cursor.
 //
-// createGuitarPanel(parent, {surface, getPage(pageId) → {paper, orient, size} | null, getColor() → Farbe, onPlay(), toast})
+// „Import…“ fügt eingefügten Text (ASCII-Tabs oder jTab, js/ink/tab-import.js) als Noten ein: onImport(pageId, text).
+//
+// createGuitarPanel(parent, {surface, getPage(pageId) → {paper, orient, size} | null, getColor() → Farbe, onPlay(), toast, onImport})
 //   getMeta(pageId) → meta der Seite, setMeta(pageId, patch) (Titel: meta.title, Lesezeichen meta.label)
 //   → {el, open(), close(), isOpen(), refresh(), destroy()}
 
-import { h, promptText } from './dom.js';
+import { h, promptText, dialog } from './dom.js';
 import {
   CHORDS, STRING_NAMES, tabCursorAt, chordCursorAt, cursorRect, cursorPoint, placeTabKey, placeChord, placeText, tabLayout, chordLayout,
   titleZone, titleStrokes, inTitleZone, cursorHit,
@@ -30,7 +32,7 @@ function readPrefs() {
   } catch { return {}; }
 }
 
-export function createGuitarPanel(parent, { surface, getPage, getColor, getMeta = () => ({}), setMeta = () => {}, onPlay = () => {}, toast = () => {} }) {
+export function createGuitarPanel(parent, { surface, getPage, getColor, getMeta = () => ({}), setMeta = () => {}, onPlay = () => {}, toast = () => {}, onImport = null }) {
   const saved = readPrefs();
   const st = {
     tab: ['tab', 'chord', 'text'].includes(saved.tab) ? saved.tab : 'tab',
@@ -142,6 +144,33 @@ export function createGuitarPanel(parent, { surface, getPage, getColor, getMeta 
     setMeta(pageId, patch);
   }
 
+  /** Gitarrentabs einfügen: Textfeld für ASCII-Tab oder jTab, eingefügt ab dem ersten freien System der Seite. */
+  async function importTabs() {
+    const pageId = (cur && getPage(cur.pageId) && cur.pageId) || surface.currentPageId();
+    if (!pageId || !getPage(pageId) || !onImport) { toast('Zuerst eine Seite öffnen.'); return; }
+    const area = h('textarea', {
+      className: 'input gp-import', rows: 12, spellcheck: false, autocapitalize: 'off', autocomplete: 'off', 'aria-label': 'Tabs',
+      placeholder: 'Happy Birthday\n\ne|-----------------|\nB|-----------------|\nG|--0-0-2-0--------|\nD|-----------2--1--|\nA|-----------------|\nE|-----------------|\n\noder jTab:  Am C G  $3 2 0 $2 1 | X02210',
+    });
+    const err = h('div', { className: 'error-text' });
+    const r = await dialog({
+      title: 'Gitarrentabs importieren',
+      body: h('div', { className: 'field' },
+        h('span', { className: 'muted', text: 'ASCII-Tab (6 Zeilen, hohe e oben) oder jTab-Notation einfügen. Die erste Zeile wird zum Titel. Was nicht auf die Seite passt, kommt auf neue Seiten dahinter.' }),
+        area, err),
+      actions: [{ label: 'Abbrechen', value: null }, { label: 'Importieren', value: 'ok', primary: true }],
+      onAction: async () => {
+        if (!area.value.trim()) { err.textContent = 'Bitte Tabs einfügen.'; return false; }
+        try {
+          const res = await onImport(pageId, area.value);
+          if (res && res.error) { err.textContent = res.error; return false; }
+        } catch (e) { console.error(e); err.textContent = 'Import fehlgeschlagen.'; return false; }
+        return true;
+      },
+    });
+    if (r === 'ok') { cur = null; back.length = 0; showMarker(); }
+  }
+
   function pressChord(chord) {
     if (!ensureCursor()) return;
     if (st.tab === 'chord' && cur.c.kind === 'tab') recompute();
@@ -203,7 +232,8 @@ export function createGuitarPanel(parent, { surface, getPage, getColor, getMeta 
   });
   const playBtn = h('button', { type: 'button', className: 'gp-key gp-small gp-play', text: '▶ Spielen', title: 'Mitspielen: Bildschirm bleibt an, langsames Scrollen', onclick: () => onPlay() });
   const titleBtn = h('button', { type: 'button', className: 'gp-key gp-small', text: 'Titel…', title: 'Titel dieses Blatts schreiben oder ändern', onclick: () => editTitle() });
-  const head = h('div', { className: 'gp-head' }, h('div', { className: 'gp-segs', role: 'tablist' }, tabBtns.tab, tabBtns.chord, tabBtns.text), info, titleBtn, playBtn, collapseBtn);
+  const importBtn = h('button', { type: 'button', className: 'gp-key gp-small', text: 'Import…', title: 'Gitarrentabs (ASCII oder jTab) einfügen', onclick: () => importTabs() });
+  const head = h('div', { className: 'gp-head' }, h('div', { className: 'gp-segs', role: 'tablist' }, tabBtns.tab, tabBtns.chord, tabBtns.text), info, titleBtn, importBtn, playBtn, collapseBtn);
   const delBtn = () => btn('Löschen', () => deleteAtCursor(), { title: 'Note am Cursor löschen', className: 'gp-key gp-wide gp-erase' });
 
   // Tabs

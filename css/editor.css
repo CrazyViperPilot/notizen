@@ -254,6 +254,7 @@
 .gp-small { min-height: 40px; font-size: 15px; padding: 0 10px; }
 .gp-play { color: var(--accent); }
 .gp-chord { font-size: 16px; font-weight: 600; }
+.gp-import { width: 100%; min-height: 220px; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 14px; white-space: pre; overflow-wrap: normal; overflow-x: auto; margin-top: 8px; }
 .gp-input { flex: 1 1 160px; min-width: 0; min-height: 42px; padding: 0 10px; border: 1px solid var(--line); border-radius: 9px; font: inherit; font-size: 16px; }
 .gp-put { min-height: 42px; }
 @media (max-width: 480px) {

@@ -15,6 +15,8 @@ import { createCompass } from './compass.js';
 import { createLayersPanel } from './layers-panel.js';
 import { createGuitarPanel } from './guitar-panel.js';
 import { createRechnenPanel } from './rechnen-panel.js';
+import { parseTabText, layoutImport, firstFreeStaff } from '../ink/tab-import.js';
+import { titleStrokes } from '../ink/guitar.js';
 import { h, toast, confirmDialog, dialog, menu, promptText } from './dom.js';
 import { serializeLearn } from '../ink/leitner.js';
 import { PEN_COLORS, PEN_COLOR_NAMES, HL_COLORS, HL_COLOR_NAMES } from '../config.js';
@@ -372,8 +374,48 @@ export async function mountEditor(el, { noteId }, ctx) {
     getMeta: (id) => model.pageMeta(pages.find((x) => x.id === id)),
     setMeta: (id, patch) => track(model.setPageMeta(id, patch)),
     onPlay: () => startPlay(),
+    onImport: (pageId, text) => importTabs(pageId, text),
     toast,
   });
+
+  /**
+   * Gitarrentabs aus Text (js/ink/tab-import.js) auf die Seite setzen: Seite wird Tab-Papier, Noten ab dem ersten freien
+   * System; was nicht passt, kommt auf neue Tab-Seiten dahinter. Rückgabe {error} bei unbrauchbarem Text.
+   */
+  async function importTabs(pageId, text) {
+    const { title, events } = parseTabText(text);
+    if (!events.some((e) => e.t === 'col' || e.t === 'chord')) return { error: 'Keine Tabs erkannt. Erwartet: 6 Tab-Zeilen (e|--0--|) oder jTab ($3 0 2, Am, X02210).' };
+    await settle();
+    const p = await model.getPage(pageId);
+    if (!p || typeof p.strokes !== 'string') return { error: 'Die Seite wird noch geladen.' };
+    const size = p.size || 'a4';
+    if (p.paper !== 'tab') await model.setPaper(p.id, 'tab', p.orient, size);
+    const tabPage = { paper: 'tab', orient: p.orient, size };
+    const existing = decodeStrokes(p.strokes);
+    const meta = model.pageMeta(p);
+    const start = firstFreeStaff(tabPage, existing);
+    const out = layoutImport(events, tabPage, { startStaff: Math.max(0, start), color: toolbar.getTool().color });
+    if (start < 0) out.unshift({ strokes: [] });   // Seite voll: alles auf neue Seiten
+    const titled = (i) => (out.length > 1 && i > 0 ? `${title} (${i + 1})` : title);
+    // Erste Seite: anhängen; Titel nur, wenn die Seite noch keinen hat
+    const first = out[0].strokes;
+    if (title && !meta.title) first.unshift(...titleStrokes(tabPage, title));
+    if (first.length) await model.saveStrokes(p.id, encodeStrokes([...existing, ...first]));
+    if (title && !meta.title) await model.setPageMeta(p.id, { title, label: meta.label || title });
+    let last = p.id;
+    for (let i = 1; i < out.length; i++) {
+      const np = await model.addPage(noteId, last, tabPage);
+      const t = title ? titled(i) : '';
+      await model.saveStrokes(np.id, encodeStrokes([...(t ? titleStrokes(tabPage, t) : []), ...out[i].strokes]));
+      if (t) await model.setPageMeta(np.id, { title: t });
+      last = np.id;
+    }
+    await reloadPages();
+    surface.scrollToPage(p.id);
+    refreshPageInfo();
+    toast(out.length > 1 ? `Tabs importiert (${out.length} Seiten)` : 'Tabs importiert');
+    return {};
+  }
   // ───── Rechnen: Aufgaben schriftlich lösen, Lösungsweg Schritt für Schritt (js/ui/rechnen-panel.js) ─────
   const rechnen = createRechnenPanel(el.querySelector('.ed-body'), {
     surface,

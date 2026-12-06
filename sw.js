@@ -1,7 +1,7 @@
 // Notizen – Service Worker: app shell offline. Notes live in IndexedDB (not here); api.php and admin.html are never cached.
 // Release: bump CACHE_NAME. test/js/sw.test.mjs checks that SHELL lists every app file.
 
-const CACHE_NAME = 'notizen-v25';
+const CACHE_NAME = 'notizen-v26';
 const PREFIX = 'notizen-';
 
 const SHELL = [
@@ -37,6 +37,7 @@ const SHELL = [
   'js/ink/layers.js',
   'js/ink/glyphs.js',
   'js/ink/guitar.js',
+  'js/ink/tab-import.js',
   'js/ink/gitarre-vorlage.js',
   'js/ink/rechnen.js',
   'js/ink/rechnen-vorlage.js',
