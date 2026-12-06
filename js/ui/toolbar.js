@@ -10,8 +10,8 @@
 // 'input' (Live-Vorschau) und 'change' übernehmen die Farbe. Die Leiste baut die Farbknöpfe nur beim Werkzeugwechsel
 // neu auf, sonst werden nur Klassen/Attribute aktualisiert – das Input bleibt im DOM, solange der Farbwähler offen ist.
 
-import { PEN_COLORS, PEN_COLOR_NAMES, PEN_WIDTHS, HL_COLORS, HL_COLOR_NAMES, PAPERS, PAPER_NAMES, PAGE_SIZES, SIZE_NAMES, isHexColor, DEFAULT_CUSTOM_COLORS, DEFAULT_CUSTOM_HL_COLORS } from '../config.js';
-import { h, menu, promptText } from './dom.js';
+import { PEN_COLORS, PEN_COLOR_NAMES, PEN_WIDTHS, HL_COLORS, HL_COLOR_NAMES, PAPERS, PAPER_NAMES, PAGE_SIZES, SIZE_NAMES, isHexColor, DEFAULT_CUSTOM_COLORS, DEFAULT_CUSTOM_HL_COLORS, APP_VERSION, APP_DATE } from '../config.js';
+import { h, menu, promptText, toast } from './dom.js';
 import { SLOT_COUNT, normalizeSlots, slotIndex, activeSlot, placeColor } from './color-slots.js';
 import { fullscreenSupported, isFullscreen, toggleFullscreen, onFullscreenChange } from './fullscreen.js';
 
@@ -378,6 +378,8 @@ export function createToolbar({ onTool, onUndo, onRedo, onBack, onTitle, onPageM
       { label: 'Seite duplizieren', icon: ' ', onSelect: () => onPageMenu('duplicate') },
       'sep',
       { label: 'Blatt löschen', icon: ' ', danger: true, onSelect: () => onPageMenu('delete') },
+      'sep',
+      { label: `Version ${APP_VERSION} · ${APP_DATE.split('-').reverse().join('.')}`, icon: 'ⓘ', onSelect: () => toast(`Notizen – Version ${APP_VERSION} vom ${APP_DATE.split('-').reverse().join('.')}`) },
     ]);
   }
 

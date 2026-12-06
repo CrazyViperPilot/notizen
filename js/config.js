@@ -1,5 +1,9 @@
 // Shared constants. Page units: 0.1 mm.
 
+/** App-Version (im ⋯-Menü). Bei jedem Release mit CACHE_NAME in sw.js hochzählen (test/js/sw.test.mjs prüft das). */
+export const APP_VERSION = '27';
+export const APP_DATE = '2026-12-06';
+
 export const PAGE = { p: { w: 2100, h: 2970 }, l: { w: 2970, h: 2100 } };   // DIN A4
 /** Seitenformate (Hochformat, 0,1 mm). Seiten ohne `size` (ältere Daten) sind A4. */
 export const PAGE_SIZES = ['a4', 'a5', 'a3'];

@@ -31,3 +31,9 @@ test('precached files exist', () => {
 test('cache name has the notizen- prefix', () => {
   assert.match(sw, /const CACHE_NAME = 'notizen-v\d+';/);
 });
+
+test('APP_VERSION (⋯-Menü) passt zu CACHE_NAME', async () => {
+  const { APP_VERSION, APP_DATE } = await import('../../js/config.js');
+  assert.equal(sw.match(/const CACHE_NAME = 'notizen-v(\d+)';/)[1], APP_VERSION);
+  assert.match(APP_DATE, /^\d{4}-\d{2}-\d{2}$/);
+});
