@@ -83,6 +83,42 @@ test('Gitarre: Vorlage anlegen, Tabs und Akkorde antippen, Mitspielen', { timeou
     await page.locator('.gp-chord', { hasText: /^Am$/ }).click();
     await until(async () => (await pagesOf(page, noteId))[0].n > before, { what: 'Akkordname gespeichert' });
 
+    // Note auswählen (antippen) und löschen: die 3 auf der E-Saite in Spalte 30
+    await page.getByRole('button', { name: 'Tabs', exact: true }).click();
+    await tapAt(page, TAB.x1 + 30 * TAB.step, TAB.top + 5 * TAB.string);
+    await until(async () => (await page.locator('.gp-info').textContent()) === 'System 1 · Saite E · Spalte 30', { what: 'Note gewählt' });
+    const withNote = (await pagesOf(page, noteId))[0].n;
+    await page.locator('.gp-erase').first().click();
+    await until(async () => (await pagesOf(page, noteId))[0].n < withNote, { what: 'Note gelöscht' });
+    const afterDel = (await pagesOf(page, noteId))[0].n;
+    // Leere Stelle: nichts zu löschen, Anzahl bleibt
+    await page.locator('.gp-erase').first().click();
+    await page.waitForTimeout(600);
+    assert.equal((await pagesOf(page, noteId))[0].n, afterDel);
+    // Zahl setzen, zurück auf dieselbe Stelle, andere Zahl: ersetzt statt übereinander
+    await page.locator('.gp-fret', { hasText: /^7$/ }).click();
+    const one = await until(async () => { const n = (await pagesOf(page, noteId))[0].n; return n > afterDel && n; }, { what: '7 gesetzt' });
+    await page.getByRole('button', { name: '←' }).first().click();
+    await page.locator('.gp-fret', { hasText: /^9$/ }).click();
+    await page.waitForTimeout(700);
+    assert.equal((await pagesOf(page, noteId))[0].n, one, '9 ersetzt die 7 (gleich viele Striche)');
+
+    // Titel: Antippen der Titelzeile → Dialog → neuer Titel ersetzt den alten, gespeichert als Titel und Lesezeichen
+    const beforeTitle = (await pagesOf(page, noteId))[0].n;
+    await tapAt(page, 600, 180);
+    const dlg = page.locator('.nz-dialog');
+    await dlg.waitFor();
+    assert.equal(await dlg.locator('input').inputValue(), 'Jingle Bells – Part 1 (Yousician)');
+    await dlg.locator('input').fill('Jingle Bells');
+    await dlg.getByRole('button', { name: 'Speichern' }).click();
+    const meta = await until(async () => page.evaluate(async ({ modelUrl, noteId }) => {
+      const m = await import(modelUrl);
+      const mt = m.pageMeta((await m.listPages(noteId))[0]);
+      return mt.title === 'Jingle Bells' && mt;
+    }, { modelUrl: MODEL_URL, noteId }), { what: 'Titel gespeichert' });
+    assert.equal(meta.label, 'Jingle Bells');
+    await until(async () => { const n = (await pagesOf(page, noteId))[0].n; return n < beforeTitle && n > 200; }, { what: 'Titel-Striche ersetzt' });
+
     // Ziehen scrollt weiterhin (kein Setzen)
     const n2 = (await pagesOf(page, noteId))[0].n;
     await page.screenshot({ path: process.env.E2E_SHOT || '/tmp/gitarre-pixel.png' });

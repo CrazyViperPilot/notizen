@@ -4,15 +4,19 @@
 //             weiter nach rechts (Melodie) oder nach unten (Akkord in Tabs)
 //   Akkorde – Akkordbild (auf dem Akkord-Papier ins nächste Kästchen) oder nur der Name (z. B. über dem Tab-System)
 //   Text    – Liedtitel und Notizen in Druckschrift
-// ⌫ nimmt das zuletzt Gesetzte zurück (wie ↶) und stellt den Cursor zurück. Für Finger auf dem Handy gemacht (Pixel 8a):
+// ⌫ nimmt das zuletzt Gesetzte zurück (wie ↶) und stellt den Cursor zurück. „Löschen“ entfernt die Note am Cursor (auf
+// eine vorhandene Note tippen, dann Löschen); eine neue Zahl auf einer belegten Stelle ersetzt die alte. „Titel…“ bzw.
+// Antippen der Titelzeile schreibt den Titel des Blatts (Tab- und Akkord-Papier). Für Finger auf dem Handy gemacht (Pixel 8a):
 // Tasten 44 px, Ziehen auf der Seite scrollt weiterhin, nur ein kurzes Antippen setzt den Cursor.
 //
 // createGuitarPanel(parent, {surface, getPage(pageId) → {paper, orient, size} | null, getColor() → Farbe, onPlay(), toast})
-//   → {el, open(), close(), isOpen(), destroy()}
+//   getMeta(pageId) → meta der Seite, setMeta(pageId, patch) (Titel: meta.title, Lesezeichen meta.label)
+//   → {el, open(), close(), isOpen(), refresh(), destroy()}
 
-import { h } from './dom.js';
+import { h, promptText } from './dom.js';
 import {
   CHORDS, STRING_NAMES, tabCursorAt, chordCursorAt, cursorRect, cursorPoint, placeTabKey, placeChord, placeText, tabLayout, chordLayout,
+  titleZone, titleStrokes, inTitleZone, cursorHit,
 } from '../ink/guitar.js';
 
 const PREFS_KEY = 'notizen:gitarre';
@@ -26,7 +30,7 @@ function readPrefs() {
   } catch { return {}; }
 }
 
-export function createGuitarPanel(parent, { surface, getPage, getColor, onPlay = () => {}, toast = () => {} }) {
+export function createGuitarPanel(parent, { surface, getPage, getColor, getMeta = () => ({}), setMeta = () => {}, onPlay = () => {}, toast = () => {} }) {
   const saved = readPrefs();
   const st = {
     tab: ['tab', 'chord', 'text'].includes(saved.tab) ? saved.tab : 'tab',
@@ -85,16 +89,18 @@ export function createGuitarPanel(parent, { surface, getPage, getColor, onPlay =
     if (!openFlag) return;
     const { pageId, x, y } = e.detail;
     const page = getPage(pageId) || e.detail.page;
+    const z = titleZone(page);
+    if (z && y >= z.y0 && y <= z.tap && st.tab !== 'text') { editTitle(pageId); return; }
     cur = { pageId, page, c: cursorFor(page, x, y) };
     showMarker();
   }
   surface.addEventListener('tap', onTap);
 
   /** Ergebnis eines Setz-Vorgangs übernehmen (Striche auf die Seite, Cursor weiter). */
-  function apply(res) {
+  function apply(res, replace = null) {
     if (!res) return;
     if (res.strokes.length) {
-      if (!surface.addStrokes(cur.pageId, res.strokes)) { toast('Hier kann nichts gesetzt werden.'); return; }
+      if (surface.changeStrokes(cur.pageId, replace, res.strokes) === null) { toast('Hier kann nichts gesetzt werden.'); return; }
       back.push(cur);
       if (back.length > 200) back.shift();
     }
@@ -104,7 +110,36 @@ export function createGuitarPanel(parent, { surface, getPage, getColor, onPlay =
 
   function pressTab(key) {
     if (!ensureCursor()) return;
-    apply(placeTabKey(cur.page, cur.c, key, { color: getColor(), advance: st.advance }));
+    // Zahl oder Zeichen auf einer belegten Stelle des Tab-Papiers ersetzt, was dort stand
+    const replace = cur.c.kind === 'tab' && (key.type === 'fret' || key.type === 'sym') ? cursorHit(cur.page, cur.c) : null;
+    apply(placeTabKey(cur.page, cur.c, key, { color: getColor(), advance: st.advance }), replace);
+  }
+
+  /** Die Note (bzw. den Akkord, Text) am Cursor löschen; der Cursor bleibt stehen. */
+  function deleteAtCursor() {
+    if (!cur || !getPage(cur.pageId)) { toast('Zuerst auf die Note tippen, die weg soll.'); return; }
+    const n = surface.changeStrokes(cur.pageId, cursorHit(cur.page, cur.c, { mode: markMode() }));
+    if (!n) { toast('An der markierten Stelle steht nichts.'); return; }
+    back.push(cur);
+    showMarker();
+  }
+
+  /** Titel des Blatts (Tab- und Akkord-Papier): Titelzeile neu schreiben, als meta.title (und Lesezeichen) merken. */
+  async function editTitle(pageId) {
+    pageId = pageId || (cur && cur.pageId) || surface.currentPageId();
+    const page = pageId ? getPage(pageId) : null;
+    if (!page) return;
+    if (!titleZone(page)) { toast('Einen Titel gibt es auf Tab- und Akkord-Blättern.'); return; }
+    const meta = getMeta(pageId) || {};
+    const old = typeof meta.title === 'string' ? meta.title : '';
+    const t = await promptText({ title: 'Titel des Blatts', label: 'Titel (leer = entfernen)', value: old, okLabel: 'Speichern', maxLength: 80, allowEmpty: true });
+    if (t === null || t === undefined) return;
+    const text = t.trim();
+    const n = surface.changeStrokes(pageId, (s) => inTitleZone(page, s), titleStrokes(page, text, getColor()));
+    if (n === null && text === old) return;
+    const patch = { title: text || null };
+    if (!meta.label || meta.label === old) patch.label = text || null;   // Lesezeichen = Titel (Sprungliste der Lieder)
+    setMeta(pageId, patch);
   }
 
   function pressChord(chord) {
@@ -167,7 +202,9 @@ export function createGuitarPanel(parent, { surface, getPage, getColor, onPlay =
     onclick: () => { st.collapsed = !st.collapsed; persist(); render(); },
   });
   const playBtn = h('button', { type: 'button', className: 'gp-key gp-small gp-play', text: '▶ Spielen', title: 'Mitspielen: Bildschirm bleibt an, langsames Scrollen', onclick: () => onPlay() });
-  const head = h('div', { className: 'gp-head' }, h('div', { className: 'gp-segs', role: 'tablist' }, tabBtns.tab, tabBtns.chord, tabBtns.text), info, playBtn, collapseBtn);
+  const titleBtn = h('button', { type: 'button', className: 'gp-key gp-small', text: 'Titel…', title: 'Titel dieses Blatts schreiben oder ändern', onclick: () => editTitle() });
+  const head = h('div', { className: 'gp-head' }, h('div', { className: 'gp-segs', role: 'tablist' }, tabBtns.tab, tabBtns.chord, tabBtns.text), info, titleBtn, playBtn, collapseBtn);
+  const delBtn = () => btn('Löschen', () => deleteAtCursor(), { title: 'Note am Cursor löschen', className: 'gp-key gp-wide gp-erase' });
 
   // Tabs
   const stringBtns = STRING_NAMES.map((n, i) => btn(n, () => setString(i), { title: `Saite ${n}`, className: 'gp-key gp-string' }));
@@ -175,7 +212,7 @@ export function createGuitarPanel(parent, { surface, getPage, getColor, onPlay =
   const tabBody = h('div', { className: 'gp-body' },
     h('div', { className: 'gp-row' }, stringBtns,
       btn('←', () => moveCol(-1), { title: 'Spalte zurück', className: 'gp-key gp-nav' }),
-      btn('→', () => moveCol(1), { title: 'Spalte vor', className: 'gp-key gp-nav' }), advBtn),
+      btn('→', () => moveCol(1), { title: 'Spalte vor', className: 'gp-key gp-nav' }), advBtn, delBtn()),
     h('div', { className: 'gp-grid' },
       FRETS.map((f) => btn(f, () => pressTab({ type: 'fret', value: f }), { className: 'gp-key gp-fret' })),
       SYMS.map(([s, t]) => btn(s, () => pressTab({ type: 'sym', value: s }), { title: t, className: 'gp-key gp-sym' })),
@@ -191,7 +228,7 @@ export function createGuitarPanel(parent, { surface, getPage, getColor, onPlay =
   const chordBody = h('div', { className: 'gp-body' },
     h('div', { className: 'gp-row' }, modeBtns.diagram, modeBtns.name,
       btn('←', () => moveCol(-1), { className: 'gp-key gp-nav' }), btn('→', () => moveCol(1), { className: 'gp-key gp-nav' }),
-      btn('⌫', () => undoLast(), { title: 'Zuletzt Gesetztes zurücknehmen', className: 'gp-key gp-del' })),
+      delBtn(), btn('⌫', () => undoLast(), { title: 'Zuletzt Gesetztes zurücknehmen', className: 'gp-key gp-del' })),
     h('div', { className: 'gp-grid gp-chords' }, CHORDS.map((c) => btn(c.name, () => pressChord(c), { className: 'gp-key gp-chord' }))));
 
   // Text

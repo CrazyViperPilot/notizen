@@ -2,12 +2,12 @@
 // Akkord-Seite (E, Em, A, Am, C, G, D, Dm), abgeschrieben von einer handschriftlichen Seite. Die Seiten bestehen aus
 // gewöhnlichen Strichen (js/ink/guitar.js) und bleiben frei bearbeitbar.
 //
-// gitarreSeiten() → [{paper, orient, size, strokes: String}] (rein, testbar)
+// gitarreSeiten() → [{paper, orient, size, title, strokes: String}] (rein, testbar); title = meta.title und Lesezeichen
 // createGitarreNotebook(model) → {folder, note}: Ordner „Musik“ (vorhandenen oben in der Bibliothek wiederverwenden),
 //   darin die Notiz „Gitarre“.
 
 import { encodeStrokes } from './codec.js';
-import { tabLayout, chordLayout, placeTabKey, placeChord, placeText, chordByName, STRING_NAMES } from './guitar.js';
+import { tabLayout, chordLayout, placeTabKey, placeChord, placeText, chordByName, titleStrokes, STRING_NAMES } from './guitar.js';
 
 // Eine Zeile: [x-Position auf dem Foto, Saite, Bund] oder [x, '|'] für einen Taktstrich. Die Abstände auf dem Foto
 // ergeben die Spalten (pitch = Kästchenbreite auf dem Foto), damit Gruppen wie im Original zusammenstehen.
@@ -61,7 +61,8 @@ export function gitarreSeiten() {
   const tab = { paper: 'tab', orient: 'p', size: 'a4' };
   const L = tabLayout(tab.orient, tab.size);
   const s1 = [];
-  s1.push(...placeText(tab, { kind: 'free', x: L.x1, y: 200 }, 'Jingle Bells – Part 1 (Yousician)', { cap: 55 }).strokes);
+  const t1 = 'Jingle Bells – Part 1 (Yousician)';
+  s1.push(...titleStrokes(tab, t1));
   JINGLE.forEach((row, i) => tabRow(tab, i, row, 34, s1));
   s1.push(...placeText(tab, { kind: 'free', x: L.x1, y: L.staves[4] - 55 }, 'Happy Birthday', { cap: 50 }).strokes);
   tabRow(tab, 4, BIRTHDAY, 32, s1);
@@ -69,14 +70,15 @@ export function gitarreSeiten() {
   const ch = { paper: 'chord', orient: 'p', size: 'a4' };
   const C = chordLayout(ch.orient, ch.size);
   const s2 = [];
-  s2.push(...placeText(ch, { kind: 'free', x: 100, y: 115 }, 'Guitar Tabs – Grundakkorde', { cap: 50 }).strokes);
+  const t2 = 'Guitar Tabs – Grundakkorde';
+  s2.push(...titleStrokes(ch, t2));
   GITARRE_CHORDS.forEach((name, i) => {
     if (i < C.cells.length) s2.push(...placeChord(ch, { kind: 'cell', index: i }, chordByName(name), { mode: 'diagram' }).strokes);
   });
 
   return [
-    { ...tab, strokes: encodeStrokes(s1) },
-    { ...ch, strokes: encodeStrokes(s2) },
+    { ...tab, title: t1, strokes: encodeStrokes(s1) },
+    { ...ch, title: t2, strokes: encodeStrokes(s2) },
   ];
 }
 
@@ -94,6 +96,7 @@ export async function createGitarreNotebook(model) {
     if (i === 0) await model.setPaper(page.id, s.paper, s.orient, s.size);
     else { page = await model.addPage(note.id, last.id, { paper: s.paper, orient: s.orient, size: s.size }); last = page; }
     await model.saveStrokes(page.id, s.strokes);
+    await model.setPageMeta(page.id, { title: s.title, label: s.title });
   }
   return { folder, note };
 }

@@ -12,11 +12,12 @@
 import { pageDims } from '../config.js';
 import { strokeId } from './codec.js';
 import { textPolylines, textWidth } from './glyphs.js';
+import { bbox } from './stroke.js';
 
 export const STRING_NAMES = ['e', 'B', 'G', 'D', 'A', 'E'];   // von oben (hohe e-Saite) nach unten, wie in Tabs üblich
 
 /** Tab-Papier: Linien ab x = left bis w − right, erstes System bei top, Saitenabstand string, Platz zwischen Systemen gap. */
-export const TAB = { left: 180, right: 120, top: 300, string: 40, gap: 170, bottom: 150, step: 50, label: 26, digit: 28 };
+export const TAB = { titleY: 225, left: 180, right: 120, top: 300, string: 40, gap: 170, bottom: 150, step: 50, label: 26, digit: 28 };
 
 /** Akkord-Papier: Kästchen cellW × cellH; darin Name, Leersaiten-Zeile (x/o), Sattel und 5 Bünde. */
 export const CHORD = { top: 150, side: 50, cellW: 650, cellH: 660, string: 70, fret: 80, frets: 5, name: 70, nameY: 120, markY: 175, nutY: 210 };
@@ -334,12 +335,71 @@ export function cursorPoint(page, c) {
   return { x: c.x, y: c.y };
 }
 
+// ───────────────────────── Titel und Löschen ─────────────────────────
+
+/**
+ * Titelzeile eines Blatts (Tab- und Akkord-Papier, sonst null): x = linker Rand, base = Grundlinie, cap = Schrifthöhe,
+ * y0…y1 = Bereich, dessen Striche beim Ändern des Titels ersetzt werden; Antippen oberhalb von `tap` öffnet den Titel.
+ */
+export function titleZone(page) {
+  if (page.paper === 'tab') {
+    const L = tabLayout(page.orient, page.size);
+    return { x: L.x1, x1: L.x2, base: TAB.titleY - 12, cap: 60, y0: 90, y1: TAB.titleY + 15, tap: TAB.titleY + 5 };
+  }
+  if (page.paper === 'chord') {
+    const { w } = pageDims(page.size, page.orient);
+    return { x: 100, x1: w - 100, base: 120, cap: 50, y0: 25, y1: CHORD.top - 2, tap: CHORD.top - 10 };
+  }
+  return null;
+}
+
+/** Striche eines Titels auf der Titelzeile (Schrift wird kleiner, wenn der Text zu lang ist). */
+export function titleStrokes(page, text, color = 0) {
+  const z = titleZone(page);
+  if (!z || !String(text).trim()) return [];
+  const t = String(text).trim();
+  const cap = Math.max(24, Math.min(z.cap, (z.cap * (z.x1 - z.x)) / Math.max(1, textWidth(t, z.cap))));
+  return textStrokes(t, z.x, z.base, cap, color, { p: 170 });
+}
+
+/** Liegt ein Strich ganz auf der Titelzeile? (wird beim Ändern des Titels ersetzt) */
+export function inTitleZone(page, stroke) {
+  const z = titleZone(page);
+  if (!z) return false;
+  const b = bbox(stroke);
+  return b[1] >= z.y0 && b[3] <= z.y1;
+}
+
+/**
+ * Was am Cursor steht: Prüffunktion (Strich → true), z. B. zum Löschen oder Überschreiben einer Note.
+ * Tab: Zahl/Zeichen samt weißer Unterbrechung (Mitte nahe der Cursorstelle) und ein Taktstrich durch diese Stelle.
+ * Sonst: alle Striche, deren Mitte im Cursor-Rechteck liegt (Akkordbild im Kästchen, Akkordname, Text).
+ */
+export function cursorHit(page, c, { mode = 'tab' } = {}) {
+  const mid = (b) => [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2];
+  if (c.kind === 'tab' || (c.kind === 'free' && mode === 'tab')) {
+    const p = cursorPoint(page, c);
+    return (s) => {
+      const b = bbox(s);
+      const [cx, cy] = mid(b);
+      if (Math.abs(cx - p.x) <= 20 && Math.abs(cy - p.y) <= 14) return true;
+      return b[2] - b[0] < 24 && Math.abs(cx - p.x) <= 12 && b[1] <= p.y + 2 && b[3] >= p.y - 2 && b[3] - b[1] > 4 * TAB.string;
+    };
+  }
+  const r = cursorRect(page, c, { mode });
+  return (s) => {
+    const [cx, cy] = mid(bbox(s));
+    return cx >= r[0] && cx <= r[0] + r[2] && cy >= r[1] && cy <= r[1] + r[3];
+  };
+}
+
 // ───────────────────────── Papier ─────────────────────────
 
 /** Liniensegmente des Tab-Papiers: {lines, strong} (je 4 Zahlen pro Segment). Saitennamen als kräftige Linien. */
 export function tabPaper(orient, size) {
   const L = tabLayout(orient, size);
-  const lines = [], strong = [];
+  const lines = [L.x1, TAB.titleY, L.x2, TAB.titleY];   // Titelzeile
+  const strong = [];
   for (const top of L.staves) {
     for (let s = 0; s < 6; s++) lines.push(L.x1, top + s * L.string, L.x2, top + s * L.string);
     strong.push(L.x1, top, L.x1, top + L.staffH, L.x2, top, L.x2, top + L.staffH);

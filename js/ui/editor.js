@@ -368,6 +368,8 @@ export async function mountEditor(el, { noteId }, ctx) {
       return p && typeof p.strokes === 'string' ? { paper: p.paper, orient: p.orient, size: p.size || 'a4' } : null;
     },
     getColor: () => toolbar.getTool().color,
+    getMeta: (id) => model.pageMeta(pages.find((x) => x.id === id)),
+    setMeta: (id, patch) => track(model.setPageMeta(id, patch)),
     onPlay: () => startPlay(),
     toast,
   });

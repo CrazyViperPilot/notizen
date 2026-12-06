@@ -568,11 +568,27 @@ class Surface extends EventTarget {
    * Rückgängig. Rückgabe: false, wenn die Seite fehlt oder nur gelesen wird.
    */
   addStrokes(pageId, strokes) {
+    return this.changeStrokes(pageId, null, strokes) !== null;
+  }
+
+  /**
+   * In einem Schritt (ein Undo-Eintrag) Striche entfernen und hinzufügen: `remove(stroke)` → true entfernt (nur Striche der
+   * aktiven, sichtbaren Ebene), `add` = fertige Striche ({type, color, width, pts}) auf die aktive Ebene.
+   * Rückgabe: Anzahl entfernter Striche, oder null, wenn nichts geändert wurde (Seite fehlt, nur lesen, nichts zu tun).
+   */
+  changeStrokes(pageId, remove, add = []) {
     const P = this.byId.get(pageId);
-    if (this.readOnly || !P || !Array.isArray(strokes) || !strokes.length) return false;
+    if (this.readOnly || !P) return null;
     const before = P.strokes.map(snap);
+    const gone = typeof remove === 'function' ? new Set(P.strokes.filter((x) => this._editable(P, x) && remove(x))) : new Set();
+    const list = Array.isArray(add) ? add : [];
+    if (!gone.size && !list.length) return null;
+    if (gone.size) {
+      P.strokes = P.strokes.filter((x) => !gone.has(x));
+      if (this.sel && this.sel.P === P) this.clearSelection();
+    }
     let layer = null;
-    if (P.layers) {
+    if (P.layers && list.length) {
       const li = this._activeIdx(P);
       layer = P.layers[li].id;
       if (P.layers[li].hidden) {
@@ -580,14 +596,14 @@ class Surface extends EventTarget {
         this.dispatchEvent(new CustomEvent('layers', { detail: { pageId: P.id, shown: P.layers[li].name } }));
       }
     }
-    for (const s of strokes) {
+    for (const s of list) {
       const st = { id: s.id || strokeId(), type: s.type === 'h' || s.type === 'b' ? s.type : 'p', color: s.color, width: s.width | 0, pts: Int32Array.from(s.pts) };
       if (layer) st.layer = layer;
       P.strokes.push(st);
     }
     this._pushHistory({ type: 'replace', pageId: P.id, before, after: P.strokes.map(snap) });
     this._pageChanged(P, true);
-    return true;
+    return gone.size;
   }
 
   /** Markierung (Cursor des Tipp-Werkzeugs): {pageId, rect: [x, y, w, h] in Seiteneinheiten} oder null. */

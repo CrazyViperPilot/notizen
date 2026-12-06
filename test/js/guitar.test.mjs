@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { textPolylines, textWidth, hasGlyph } from '../../js/ink/glyphs.js';
 import {
   TAB, CHORD, CHORDS, STRING_NAMES, tabLayout, chordLayout, chordBox, tabCursorAt, chordCursorAt, cursorRect, cursorPoint,
-  placeTabKey, placeChord, placeText, chordDiagramStrokes, chordByName,
+  placeTabKey, placeChord, placeText, chordDiagramStrokes, chordByName, titleZone, titleStrokes, inTitleZone, cursorHit,
 } from '../../js/ink/guitar.js';
 import { paperGeometry } from '../../js/ink/paper.js';
 import { pageDims, PAPERS, PAPER_NAMES } from '../../js/config.js';
@@ -66,7 +66,7 @@ test('Tab-Layout: A4 hoch 7 Systeme, quer 4; je 6 Saiten im Abstand 4 mm', () =>
   assert.equal(p.string, 40);
   assert.ok(p.x1 + p.cols * p.step < p.x2);
   const lines = paperGeometry('tab', 'p', 'a4').lines;
-  assert.equal(lines.length / 4, 7 * 6, 'eine Linie je Saite');
+  assert.equal(lines.length / 4, 7 * 6 + 1, 'eine Linie je Saite und die Titelzeile');
 });
 
 test('Akkord-Layout: A4 hoch 3 × 4 Kästchen, Griffbrett im Kästchen', () => {
@@ -167,4 +167,42 @@ test('Vorlage Musik › Gitarre: Tab-Seite und Akkord-Seite aus dem Foto', () =>
   assert.deepEqual(row.map((r) => r.col), [1, 2, 12, 13]);
   assert.equal(row[0].string, 3);
   assert.ok(L.cols >= 30);
+});
+
+test('Titel: Titelzeile auf Tab- und Akkord-Papier, Striche darin werden erkannt, langer Text wird kleiner', () => {
+  assert.equal(titleZone({ paper: 'blank', orient: 'p', size: 'a4' }), null);
+  assert.deepEqual(titleStrokes({ paper: 'lined', orient: 'p', size: 'a4' }, 'X'), []);
+  for (const page of [TABP, CHP, { ...TABP, orient: 'l', size: 'a5' }]) {
+    const t = titleStrokes(page, 'Stairway to Heaven');
+    assert.ok(t.length > 10);
+    assert.ok(t.every((s) => inTitleZone(page, s)), page.paper + ' Titel liegt in der Titelzeile');
+    inPage(t, page);
+  }
+  const long = titleStrokes(TABP, 'Ein sehr langer Liedtitel, der nicht auf eine Zeile passen würde, wenn er groß bliebe');
+  inPage(long, TABP);
+  // Noten im ersten System gehören nicht zum Titel
+  const note = placeTabKey(TABP, { kind: 'tab', staff: 0, string: 0, col: 3 }, { type: 'fret', value: '5' }).strokes;
+  assert.ok(note.every((s) => !inTitleZone(TABP, s)));
+  // Vorlage: Titel und Lesezeichen
+  assert.deepEqual(gitarreSeiten().map((p) => p.title), ['Jingle Bells – Part 1 (Yousician)', 'Guitar Tabs – Grundakkorde']);
+});
+
+test('Löschen am Cursor: trifft genau die Note (mit Unterbrechung), nicht die Nachbarn; Taktstrich und Akkord im Kästchen', () => {
+  const c = { kind: 'tab', staff: 1, string: 2, col: 6 };
+  const mine = placeTabKey(TABP, c, { type: 'fret', value: '12' }).strokes;
+  const left = placeTabKey(TABP, { ...c, col: 5 }, { type: 'fret', value: '10' }).strokes;
+  const right = placeTabKey(TABP, { ...c, col: 7 }, { type: 'fret', value: '3' }).strokes;
+  const below = placeTabKey(TABP, { ...c, string: 3 }, { type: 'fret', value: '2' }).strokes;
+  const hit = cursorHit(TABP, c);
+  assert.ok(mine.every(hit), 'Zahl und weiße Unterbrechung');
+  assert.ok(![...left, ...right, ...below].some(hit), 'Nachbarn bleiben');
+  const bar = placeTabKey(TABP, { ...c, col: 8 }, { type: 'bar' }).strokes;
+  assert.ok(bar.every(cursorHit(TABP, { ...c, col: 8, string: 0 })), 'Taktstrich von jeder Saite aus');
+  assert.ok(!bar.some(hit));
+  const cell = { kind: 'cell', index: 2 };
+  const chord = placeChord(CHP, cell, chordByName('G')).strokes;
+  const other = placeChord(CHP, { kind: 'cell', index: 3 }, chordByName('C')).strokes;
+  const ch = cursorHit(CHP, cell, { mode: 'diagram' });
+  assert.ok(chord.every(ch));
+  assert.ok(!other.some(ch));
 });

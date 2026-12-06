@@ -668,6 +668,12 @@ Für das Handy (Pixel 8a, Finger, ohne Stift) gebaut; ohne neue Datenstruktur.
   Cursor zurück. Einstellungen in `localStorage 'notizen:gitarre'`. „▶ Spielen“ bzw. Seitenmenü „Mitspielen“: Leiste mit Pause, Tempo
   (`'notizen:mitspielen'`), Seitenanfang; die Ansicht scrollt langsam. Solange gespielt wird oder das Panel offen ist, hält
   `navigator.wakeLock` den Bildschirm an.
+- **Titel und Löschen:** Tab-Papier hat eine Titelzeile (y 22,5 mm). „Titel…“ im Panel oder Antippen der Titelzeile fragt den Titel
+  (vorbelegt aus `meta.title`), ersetzt die Striche ganz in der Titelzeile (`titleZone`, `inTitleZone`, `titleStrokes`; Akkord-Papier:
+  oberer Rand) und speichert `meta.title`; ist kein anderes Lesezeichen gesetzt, wird der Titel auch `meta.label` (Sprungliste der
+  Lieder). „Löschen“ entfernt, was am Cursor steht (`cursorHit`: Zahl samt Unterbrechung, Taktstrich, Akkord im Kästchen, Name);
+  eine Zahl auf einer belegten Tab-Stelle ersetzt die alte. Fläche: `changeStrokes(pageId, remove, add)` – Entfernen (nur aktive,
+  sichtbare Ebene) und Hinzufügen in einem Undo-Schritt.
 - **Vorlage:** Konto → Vorlagen → „Musik › Gitarre anlegen“ (`js/ink/gitarre-vorlage.js`): Ordner „Musik“ (vorhandener oben wird
   benutzt), Notiz „Gitarre“ mit einer Tab-Seite (Jingle Bells Teil 1, Happy Birthday) und einer Akkord-Seite (E, Em, A, Am, C, G, D, Dm).
 - **Tests:** `test/js/guitar.test.mjs`, `test/php/sync_test.php` (`test_sync_guitar_papers`), E2E `test/e2e/guitar.e2e.mjs` (Pixel 7).

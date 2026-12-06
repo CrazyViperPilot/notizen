@@ -246,6 +246,7 @@
 .gp-fret { font-weight: 600; }
 .gp-sym { color: var(--muted); }
 .gp-del { color: #b03a2e; }
+.gp-erase { color: #b03a2e; font-weight: 600; }
 .gp-string { min-width: 38px; font-weight: 600; }
 .gp-nav { min-width: 44px; }
 .gp-wide { font-size: 15px; padding: 0 10px; }
