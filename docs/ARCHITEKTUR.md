@@ -698,7 +698,10 @@ Lernhilfe für Klasse 5 und 6, ohne KI: die Aufgabe wird getippt (nicht erkannt)
   „Aufs Blatt“ schreibt nur die Aufgabe (darunter rechnet man selbst), der Cursor rückt unter den Platz der Lösung. „Lösungsweg“ öffnet
   ein Blatt über dem Panel: Raster als Canvas (frühere Schritte blau, aktueller rot), Text, ◀ Zurück / Weiter ▶ / Alles, „Lösung aufs
   Blatt“ (grün unter die zuletzt geschriebene Aufgabe, sonst samt Aufgabe an den Cursor; ein Undo-Schritt über `changeStrokes`).
-  Einstellungen in `localStorage 'notizen:rechnen'`. Gitarren- und Rechen-Panel teilen sich die Cursor-Markierung (`syncGuitar`
+  Jede Aufgabe auf dem Blatt steht in `meta.rechnen` der Seite (`[{x, y, t, d}]`, höchstens 80); Antippen einer Aufgabe wählt sie aus
+  (`taskAt`: Aufgabenzeile mit etwas Spiel) – Eingabefeld, Teilmodus und „Lösungsweg“ gehören dann zu genau dieser Aufgabe, „Lösung
+  aufs Blatt“ schreibt darunter. Seiten der Vorlage aus v24 ohne `meta.rechnen` bekommen die Aufgaben über den Seitentitel
+  (`vorlageAufgaben`). Einstellungen in `localStorage 'notizen:rechnen'`. Gitarren- und Rechen-Panel teilen sich die Cursor-Markierung (`syncGuitar`
   schließt erst, dann öffnet).
 - **Vorlage:** Konto → Vorlagen → „Mathe › Schriftlich rechnen anlegen“ (`js/ink/rechnen-vorlage.js`): Ordner „Mathe“, Notiz
   „Schriftlich rechnen“ mit drei Seiten „Rechenkästchen mit Rand“ (Übungsaufgaben Klasse 5, Klasse 6, leere Seite).

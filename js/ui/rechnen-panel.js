@@ -3,12 +3,17 @@
 // „Lösungsweg“ zeigt die Lösung Schritt für Schritt (Weiter ▶ bis zum Ende); „Lösung aufs Blatt“ schreibt sie in Grün
 // genau unter die Aufgabe. Rechenkern: js/ink/rechnen.js. Für Finger auf dem Handy gemacht (Tasten ≥ 40 px).
 //
-// createRechnenPanel(parent, {surface, getPage(pageId) → {paper, orient, size} | null, getColor(), toast})
+// Jede Aufgabe auf dem Blatt (auch aus der Vorlage) steht in meta.rechnen der Seite: [{x, y, t: Text, d: 'rest'|'komma'}].
+// Antippen einer Aufgabe wählt sie aus (Eingabefeld, Markierung) – „Lösungsweg“ löst dann genau diese.
+//
+// createRechnenPanel(parent, {surface, getPage(pageId) → {paper, orient, size} | null, getColor(), toast,
+//   getMeta(pageId) → meta der Seite, setMeta(pageId, patch)})
 //   → {el, open(), close(), isOpen(), refresh(), destroy()}
 
 import { h } from './dom.js';
 import { pageDims, PAPER_STYLE } from '../config.js';
 import { parseTask, solve, layoutStrokes, randomTask, OP_NAMES } from '../ink/rechnen.js';
+import { vorlageAufgaben } from '../ink/rechnen-vorlage.js';
 import { setPageTransform, drawInk } from '../ink/render.js';
 
 const PREFS_KEY = 'notizen:rechnen';
@@ -44,7 +49,23 @@ export function snapOrigin(page, x, y, cols = 4, rows = 2) {
   return { x: Math.max(f.minX, gx), y: Math.max(f.minY, gy) };
 }
 
-export function createRechnenPanel(parent, { surface, getPage, getColor, toast = () => {} }) {
+/** Aufgabe aus meta.rechnen an der Stelle (x, y): Rahmen der Aufgabenzeile(n) mit einem halben Kästchen Spiel. */
+export function taskAt(list, x, y) {
+  if (!Array.isArray(list)) return null;
+  for (let i = list.length - 1; i >= 0; i--) {
+    const e = list[i];
+    const task = e && typeof e.t === 'string' ? parseTask(e.t) : null;
+    if (!task || task.error) continue;
+    const sol = solve(task, { divMode: e.d === 'komma' ? 'komma' : 'rest' });
+    const rows = 1 + Math.max(0, ...sol.items.filter((it) => it.step === 0).map((it) => it.r));
+    if (x >= e.x - CELL / 2 && x <= e.x + sol.cols * CELL + CELL / 2 && y >= e.y - CELL && y <= e.y + rows * CELL + CELL / 2) {
+      return { x: e.x, y: e.y, text: task.text, divMode: e.d === 'komma' ? 'komma' : 'rest', sol };
+    }
+  }
+  return null;
+}
+
+export function createRechnenPanel(parent, { surface, getPage, getColor, toast = () => {}, getMeta = () => ({}), setMeta = () => {} }) {
   const saved = readPrefs();
   const st = {
     level: saved.level === 6 ? 6 : 5,
@@ -95,11 +116,42 @@ export function createRechnenPanel(parent, { surface, getPage, getColor, toast =
     return true;
   }
 
+  // Aufgaben je Seite (meta.rechnen); lokal zwischengespeichert, bis die Seite neu geladen wird
+  const taskCache = new Map();
+  function tasksOf(pageId) {
+    if (!taskCache.has(pageId)) {
+      const m = getMeta(pageId) || {};
+      let list = Array.isArray(m.rechnen) ? m.rechnen.slice() : null;
+      // Vorlage aus Version 24 (ohne meta.rechnen): Aufgaben nach dem Seitentitel
+      if (!list && (getPage(pageId) || {}).paper === 'math' && typeof m.title === 'string') list = (vorlageAufgaben(m.title) || []).slice();
+      taskCache.set(pageId, list || []);
+    }
+    return taskCache.get(pageId);
+  }
+  function rememberTask(pageId, x, y, text, divMode) {
+    const list = tasksOf(pageId).filter((e) => !(e.x === x && e.y === y));
+    list.push({ x, y, t: text, d: divMode });
+    while (list.length > 80) list.shift();
+    taskCache.set(pageId, list);
+    setMeta(pageId, { rechnen: list });
+  }
+
   function onTap(e) {
     if (!openFlag) return;
     const { pageId, x, y } = e.detail;
     const page = getPage(pageId) || e.detail.page;
     if (!page) return;
+    const hit = taskAt(tasksOf(pageId), x, y);
+    if (hit) {
+      // Aufgabe angetippt: auswählen, Cursor für die nächste Aufgabe unter ihren Lösungsplatz
+      placed = { pageId, x: hit.x, y: hit.y, sol: hit.sol, text: hit.text, divMode: hit.divMode };
+      input.value = hit.text;
+      if (st.divMode !== hit.divMode) { st.divMode = hit.divMode; persist(); render(); }
+      cur = { pageId, page, x: hit.x, y: hit.y + (hit.sol.rows + 2) * CELL };
+      surface.setMarker({ pageId, rect: [hit.x, hit.y, hit.sol.cols * CELL, Math.min(hit.sol.rows, 3) * CELL] });
+      renderInfo(`Aufgabe ${hit.text} gewählt – „Lösungsweg“ zeigt, wie es geht`);
+      return;
+    }
     cur = { pageId, page, x, y };
     showMarker();
   }
@@ -114,6 +166,7 @@ export function createRechnenPanel(parent, { surface, getPage, getColor, toast =
     const strokes = layoutStrokes(sol, { x0: o.x, y0: o.y, cell: CELL, upto: 0, colorOf: () => getColor() });
     if (surface.changeStrokes(cur.pageId, null, strokes) === null) { toast('Hier kann nichts geschrieben werden.'); return; }
     placed = { pageId: cur.pageId, x: o.x, y: o.y, sol, text: task.text, divMode: st.divMode };
+    rememberTask(cur.pageId, o.x, o.y, task.text, st.divMode);
     cur = { ...cur, x: o.x, y: o.y + (sol.rows + 2) * CELL };
     showMarker(true);
     renderInfo(`„${task.text}“ steht auf dem Blatt – rechne darunter. Hilfe: Lösungsweg`);
@@ -156,7 +209,11 @@ export function createRechnenPanel(parent, { surface, getPage, getColor, toast =
     const color = getColor();
     const strokes = layoutStrokes(sol, { x0: x, y0: y, cell: CELL, from, colorOf: (k) => (k === 0 ? color : SOLUTION_COLOR) });
     if (surface.changeStrokes(pageId, null, strokes) === null) { toast('Hier kann nichts geschrieben werden.'); return; }
-    if (!p) cur = { ...cur, x, y: y + (sol.rows + 2) * CELL };
+    if (!p) {
+      rememberTask(pageId, x, y, view.text, view.divMode);
+      placed = { pageId, x, y, sol, text: view.text, divMode: view.divMode };
+      cur = { ...cur, x, y: y + (sol.rows + 2) * CELL };
+    }
     else if (cur && cur.pageId === pageId) cur = { ...cur, x, y: Math.max(cur.y, y + (sol.rows + 2) * CELL) };
     closeSolution();
     surface.ensureVisible(pageId, [x, y, sol.cols * CELL, sol.rows * CELL], (el.offsetHeight || 0) + 24);
@@ -313,6 +370,7 @@ export function createRechnenPanel(parent, { surface, getPage, getColor, toast =
     isOpen: () => openFlag,
     refresh() {
       if (placed && !getPage(placed.pageId)) placed = null;
+      for (const id of [...taskCache.keys()]) if (!getPage(id)) taskCache.delete(id);
       if (!cur) return;
       const page = getPage(cur.pageId);
       if (!page) { cur = null; showMarker(); return; }

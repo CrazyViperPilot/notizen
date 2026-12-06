@@ -148,3 +148,19 @@ test('Vorlage Mathe › Schriftlich rechnen: drei Rechenkästchen-Seiten, Aufgab
     }
   }
 });
+
+test('Aufgabe antippen: taskAt findet die Aufgabe aus meta.rechnen', async () => {
+  const { taskAt } = await import('../../js/ui/rechnen-panel.js');
+  const { vorlageAufgaben } = await import('../../js/ink/rechnen-vorlage.js');
+  const list = vorlageAufgaben('Klasse 5');
+  assert.equal(list.length, 6);
+  const second = list[1];   // 4518 − 1739, rechte Spalte oben
+  const hit = taskAt(list, second.x + 60, second.y + 30);
+  assert.equal(hit.text, '4518 − 1739');
+  assert.equal(hit.sol.answer, '2779');
+  assert.equal(taskAt(list, second.x + 60, second.y + 600), null);   // darunter: Platz zum Rechnen, keine Auswahl
+  assert.equal(taskAt(list, 1000, 50), null);
+  assert.equal(taskAt([{ x: 0, y: 0, t: 'Unsinn' }], 10, 10), null);
+  const k6 = vorlageAufgaben('Klasse 6');
+  assert.equal(taskAt(k6, k6[3].x + 10, k6[3].y + 10).sol.answer, '25');   // 17,5 : 0,7
+});

@@ -38,7 +38,7 @@ test('Rechnen: Vorlage, Aufgabe eintippen, Lösungsweg Schritt für Schritt', { 
       return { title: n.title, folder: f.name, papers: (await m.listPages(noteId)).map((p) => p.paper) };
     }, { modelUrl: MODEL_URL, noteId });
     assert.deepEqual(info, { title: 'Schriftlich rechnen', folder: 'Mathe', papers: ['math', 'math', 'math'] });
-    const n0 = (await strokesOf(page, noteId)).length;
+    const n0 = (await strokesOf(page, noteId)).length;   // Auswählen und Ansehen schreibt nichts
     assert.ok(n0 > 100, 'Übungsaufgaben auf Seite 1');
 
     // Werkzeug Rechnen: Panel unten, Stelle antippen
@@ -46,6 +46,17 @@ test('Rechnen: Vorlage, Aufgabe eintippen, Lösungsweg Schritt für Schritt', { 
     await page.locator('.rp').waitFor();
     const r = await page.locator('.nz-page').first().boundingBox();
     const k = r.width / 2100;
+
+    // Aufgabe 2) der Vorlage (4518 − 1739) antippen → ausgewählt, Lösungsweg löst genau diese
+    await page.touchscreen.tap(r.x + 1160 * k, r.y + 490 * k);
+    await until(async () => (await page.locator('.rp-input').inputValue()) === '4518 − 1739');
+    await page.getByRole('button', { name: 'Lösungsweg' }).tap();
+    assert.equal(await page.locator('.rp-vtitle').textContent(), 'Lösungsweg: 4518 − 1739');
+    await page.getByRole('button', { name: 'Alles' }).tap();
+    assert.match(await page.locator('.rp-steptext').textContent(), /Fertig: 4518 − 1739 = 2779/);
+    await page.locator('.rp-view button[aria-label="Lösungsweg schließen"]').tap();
+    await page.locator('.rp button', { hasText: /^C$/ }).tap();
+
     await page.touchscreen.tap(r.x + 300 * k, r.y + 1150 * k);
     await until(() => page.locator('.nz-marker').isVisible());
 

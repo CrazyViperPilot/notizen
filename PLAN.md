@@ -188,8 +188,9 @@ Verbindlich: ARCHITEKTUR Abschnitt 16. **Stand: P51, P52 erledigt.**
 ---
 
 # Runde 8 (Dez 2026): Schriftlich rechnen
-Verbindlich: ARCHITEKTUR Abschnitt 17. **Stand: P53 erledigt.**
+Verbindlich: ARCHITEKTUR Abschnitt 17. **Stand: P53, P54 erledigt.**
 
 | Paket | Inhalt | Wer |
 |---|---|---|
 | P53 | Rechenkern (`ink/rechnen.js`: + − · : mit Lösungsweg), Werkzeug „Rechnen“ mit Tastenfeld und Schritt-für-Schritt-Ansicht, Vorlage „Mathe › Schriftlich rechnen“, Tests, Release v24 | Claude Code |
+| P54 | Aufgabe auf dem Blatt antippen wählt sie aus (`meta.rechnen`, auch für die Vorlage); Lösungsweg zur gewählten Aufgabe, Release v25 | Claude Code |
