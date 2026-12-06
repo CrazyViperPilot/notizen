@@ -430,25 +430,40 @@ function segments(poly, out) {
 }
 
 /**
- * Lücke einfügen: alles im Tab-System des Cursors ab der Cursorspalte (Mitte x ≥ Spaltenmitte − step/2) rückt eine
- * Spalte nach rechts. Rückgabe {match(stroke) → true für zu verschiebende Striche, shift(stroke) → verschobene Kopie}
- * oder null (kein Tab-Cursor). Notiz: was über den rechten Rand rückt, bleibt (sichtbar) stehen – ein Hinweis genügt.
+ * Lücke einfügen: im Tab-System des Cursors rückt alles ab der Cursorspalte eine Spalte nach rechts. Was dabei über die
+ * letzte Spalte hinausgeht, wandert an den Anfang des nächsten Systems, dessen Inhalt dafür ebenfalls eine Spalte rückt
+ * (fortlaufend, bis nichts mehr überläuft). strokes = alle Striche der Seite.
+ * Rückgabe {ids: Set der verschobenen Strich-IDs, add: verschobene Kopien, lost: true wenn das letzte System überläuft}
+ * oder null (kein Tab-Cursor).
  */
-export function gapShift(page, c) {
+export function gapShift(page, c, strokes) {
   if (!c || c.kind !== 'tab' || page.paper !== 'tab') return null;
   const L = tabLayout(page.orient, page.size);
-  const top = L.staves[c.staff];
-  const x0 = L.x1 + c.col * L.step - L.step / 2;
-  const y0 = top - L.string, y1 = top + L.staffH + L.string;
-  const match = (s) => {
+  const info = strokes.map((s) => {
     const b = bbox(s);
     const cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2;
-    return cx >= x0 && cx <= L.x2 + L.step && cy >= y0 && cy <= y1;
-  };
-  const shift = (s) => {
+    const staff = L.staves.findIndex((t) => cy >= t - L.string && cy <= t + L.staffH + L.string);
+    return { s, staff, col: Math.round((cx - L.x1) / L.step) };
+  });
+  const move = (s, dx, dy) => {
     const pts = Int32Array.from(s.pts);
-    for (let i = 0; i < pts.length; i += 3) pts[i] += L.step;
+    for (let i = 0; i < pts.length; i += 3) { pts[i] += dx; pts[i + 1] += dy; }
     return { id: s.id, type: s.type, color: s.color, width: s.width, pts };
   };
-  return { match, shift, edge: L.x2 };
+  const ids = new Set(), add = [];
+  let staff = c.staff, from = c.col, lost = false;
+  for (;;) {
+    let over = false;
+    for (const it of info) {
+      if (it.staff !== staff || it.col < from) continue;
+      ids.add(it.s.id);
+      if (it.col + 1 <= L.cols) { add.push(move(it.s, L.step, 0)); continue; }
+      over = true;
+      if (staff < L.staves.length - 1) add.push(move(it.s, (1 - it.col) * L.step, L.staves[staff + 1] - L.staves[staff]));
+      else { add.push(move(it.s, L.step, 0)); lost = true; }
+    }
+    if (!over || staff >= L.staves.length - 1) break;
+    staff++; from = 1;
+  }
+  return { ids, add, lost };
 }

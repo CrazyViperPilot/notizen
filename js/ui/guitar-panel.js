@@ -129,14 +129,14 @@ export function createGuitarPanel(parent, { surface, getPage, getColor, getMeta 
   /** Lücke am Cursor: alles ab dieser Spalte im System eine Spalte nach rechts schieben (zum Nachtragen). */
   function insertGap() {
     if (!ensureCursor()) return;
-    const g = gapShift(cur.page, cur.c);
+    const all = [];
+    surface.changeStrokes(cur.pageId, (s) => { all.push(s); return false; });   // nur lesen, ändert nichts
+    const g = gapShift(cur.page, cur.c, all);
     if (!g) { toast('Zuerst auf ein Tab-System tippen.'); return; }
-    // changeStrokes ruft die Prüffunktion vor dem Hinzufügen auf: moved ist dann gefüllt (ein Undo-Schritt)
-    const moved = [];
-    const n = surface.changeStrokes(cur.pageId, (s) => { if (!g.match(s)) return false; moved.push(g.shift(s)); return true; }, moved);
-    if (!n) { toast('Ab hier steht nichts – Lücke nicht nötig.'); return; }
+    if (!g.ids.size) { toast('Ab hier steht nichts – Lücke nicht nötig.'); return; }
+    surface.changeStrokes(cur.pageId, (s) => g.ids.has(s.id), g.add);
     back.push(cur);
-    if (moved.some((s) => { for (let i = 0; i < s.pts.length; i += 3) if (s.pts[i] > g.edge) return true; return false; })) toast('Achtung: Am Zeilenende ragt etwas über den Rand.');
+    if (g.lost) toast('Achtung: Im letzten System ragt etwas über den Rand.');
     showMarker();
   }
 
