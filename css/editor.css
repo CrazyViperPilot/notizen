@@ -9,7 +9,8 @@
   background: var(--panel); border-bottom: 1px solid var(--line);
   -webkit-user-select: none; user-select: none; flex: 0 0 auto;
 }
-.tb-left { display: flex; align-items: center; gap: 4px; flex: 1 1 0; min-width: 0; }
+.tb-left { display: flex; align-items: center; gap: 4px; flex: 1 1 0; min-width: calc(var(--tap) + 4px); }
+.tb-left .tb-back { flex: 0 0 auto; }
 .tb-title {
   flex: 1 1 auto; min-width: 0; min-height: var(--tap); padding: 0 8px; border: 0; border-radius: var(--radius-sm);
   background: none; color: var(--text); font: inherit; font-size: 18px; font-weight: 600; text-align: left;
