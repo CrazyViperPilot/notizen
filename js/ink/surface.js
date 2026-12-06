@@ -561,7 +561,7 @@ class Surface extends EventTarget {
 
   currentPageId() { return this.currentId; }
 
-  // ───── Tipp-Werkzeug (Gitarre, js/ink/guitar.js): Antippen meldet 'tap', gesetzt wird mit addStrokes ─────
+  // ───── Tipp-Werkzeug (Gitarre js/ink/guitar.js, Rechnen js/ink/rechnen.js): Antippen meldet 'tap', gesetzt wird mit addStrokes ─────
 
   /**
    * Fertige Striche ({type, color, width, pts: Int32Array}) auf eine Seite setzen, auf die aktive Ebene; ein Schritt für
@@ -1413,7 +1413,7 @@ class Surface extends EventTarget {
   }
 
   /** Tipp-Werkzeug (Gitarre): Stift, Finger und Maus setzen durch Antippen, Ziehen verschiebt die Ansicht. */
-  _tapTool() { return !this.readOnly && this.tool.kind === 'music'; }
+  _tapTool() { return !this.readOnly && (this.tool.kind === 'music' || this.tool.kind === 'calc'); }
 
   _down(e) {
     this._rect = this.el.getBoundingClientRect();

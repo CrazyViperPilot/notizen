@@ -184,3 +184,12 @@ Verbindlich: ARCHITEKTUR Abschnitt 16. **Stand: P51, P52 erledigt.**
 |---|---|---|
 | P51 | Papiersorten Gitarrentabs/Akkorde (Migration 007), Strich-Schrift, Werkzeug „Gitarre“ (Antippen setzt Bundzahlen, Akkorde, Text), Mitspielen mit Auto-Scroll und Wake Lock, Vorlage „Musik › Gitarre“, Tests, Release v22 | Claude Code |
 | P52 | Titel je Blatt (Titelzeile, meta.title + Lesezeichen), Note am Cursor löschen, Überschreiben, Release v23 | Claude Code |
+
+---
+
+# Runde 8 (Dez 2026): Schriftlich rechnen
+Verbindlich: ARCHITEKTUR Abschnitt 17. **Stand: P53 erledigt.**
+
+| Paket | Inhalt | Wer |
+|---|---|---|
+| P53 | Rechenkern (`ink/rechnen.js`: + − · : mit Lösungsweg), Werkzeug „Rechnen“ mit Tastenfeld und Schritt-für-Schritt-Ansicht, Vorlage „Mathe › Schriftlich rechnen“, Tests, Release v24 | Claude Code |

@@ -54,52 +54,52 @@ test('Gitarre: Vorlage anlegen, Tabs und Akkorde antippen, Mitspielen', { timeou
 
     // Werkzeug Gitarre: Panel unten
     await page.locator('.tb-btn[data-kind="music"]').click();
-    await page.locator('.gp').waitFor();
+    await page.locator('.gp:not(.rp)').waitFor();
     await page.getByRole('button', { name: 'Tabs', exact: true }).click();
 
     // Antippen: System 1, tiefe E-Saite, Spalte 30 → Cursor
     await tapAt(page, TAB.x1 + 30 * TAB.step, TAB.top + 5 * TAB.string);
-    await until(async () => (await page.locator('.gp-info').textContent()) === 'System 1 · Saite E · Spalte 30', { what: 'Cursor gesetzt' });
+    await until(async () => (await page.locator('.gp:not(.rp) .gp-info').textContent()) === 'System 1 · Saite E · Spalte 30', { what: 'Cursor gesetzt' });
     assert.ok(await page.locator('.nz-marker').isVisible());
 
     // 3 und 5 setzen → Cursor rückt weiter, Striche gespeichert
-    await page.locator('.gp-fret', { hasText: /^3$/ }).click();
-    await page.locator('.gp-fret', { hasText: /^5$/ }).click();
-    await until(async () => (await page.locator('.gp-info').textContent()) === 'System 1 · Saite E · Spalte 32', { what: 'Cursor weiter' });
+    await page.locator('.gp:not(.rp) .gp-fret', { hasText: /^3$/ }).click();
+    await page.locator('.gp:not(.rp) .gp-fret', { hasText: /^5$/ }).click();
+    await until(async () => (await page.locator('.gp:not(.rp) .gp-info').textContent()) === 'System 1 · Saite E · Spalte 32', { what: 'Cursor weiter' });
     pages = await until(async () => { const p = await pagesOf(page, noteId); return p[0].n > n0 + 2 && p; }, { what: 'Zahlen gespeichert' });
     const n1 = pages[0].n;
 
     // ⌫: die 5 wieder weg, Cursor zurück
-    await page.locator('.gp-del').first().click();
-    await until(async () => (await page.locator('.gp-info').textContent()) === 'System 1 · Saite E · Spalte 31', { what: 'Cursor zurück' });
+    await page.locator('.gp:not(.rp) .gp-del').first().click();
+    await until(async () => (await page.locator('.gp:not(.rp) .gp-info').textContent()) === 'System 1 · Saite E · Spalte 31', { what: 'Cursor zurück' });
     await until(async () => (await pagesOf(page, noteId))[0].n < n1, { what: '⌫ gespeichert' });
 
     // Akkordname über System 1
     await page.getByRole('button', { name: 'Akkorde', exact: true }).click();
     await page.getByRole('button', { name: 'Nur Name' }).click();
     await tapAt(page, TAB.x1 + 28 * TAB.step, TAB.top - 60);
-    await until(async () => (await page.locator('.gp-info').textContent()).startsWith('Über System 1'), { what: 'Namens-Cursor' });
+    await until(async () => (await page.locator('.gp:not(.rp) .gp-info').textContent()).startsWith('Über System 1'), { what: 'Namens-Cursor' });
     const before = (await pagesOf(page, noteId))[0].n;
-    await page.locator('.gp-chord', { hasText: /^Am$/ }).click();
+    await page.locator('.gp:not(.rp) .gp-chord', { hasText: /^Am$/ }).click();
     await until(async () => (await pagesOf(page, noteId))[0].n > before, { what: 'Akkordname gespeichert' });
 
     // Note auswählen (antippen) und löschen: die 3 auf der E-Saite in Spalte 30
     await page.getByRole('button', { name: 'Tabs', exact: true }).click();
     await tapAt(page, TAB.x1 + 30 * TAB.step, TAB.top + 5 * TAB.string);
-    await until(async () => (await page.locator('.gp-info').textContent()) === 'System 1 · Saite E · Spalte 30', { what: 'Note gewählt' });
+    await until(async () => (await page.locator('.gp:not(.rp) .gp-info').textContent()) === 'System 1 · Saite E · Spalte 30', { what: 'Note gewählt' });
     const withNote = (await pagesOf(page, noteId))[0].n;
-    await page.locator('.gp-erase').first().click();
+    await page.locator('.gp:not(.rp) .gp-erase').first().click();
     await until(async () => (await pagesOf(page, noteId))[0].n < withNote, { what: 'Note gelöscht' });
     const afterDel = (await pagesOf(page, noteId))[0].n;
     // Leere Stelle: nichts zu löschen, Anzahl bleibt
-    await page.locator('.gp-erase').first().click();
+    await page.locator('.gp:not(.rp) .gp-erase').first().click();
     await page.waitForTimeout(600);
     assert.equal((await pagesOf(page, noteId))[0].n, afterDel);
     // Zahl setzen, zurück auf dieselbe Stelle, andere Zahl: ersetzt statt übereinander
-    await page.locator('.gp-fret', { hasText: /^7$/ }).click();
+    await page.locator('.gp:not(.rp) .gp-fret', { hasText: /^7$/ }).click();
     const one = await until(async () => { const n = (await pagesOf(page, noteId))[0].n; return n > afterDel && n; }, { what: '7 gesetzt' });
     await page.getByRole('button', { name: '←' }).first().click();
-    await page.locator('.gp-fret', { hasText: /^9$/ }).click();
+    await page.locator('.gp:not(.rp) .gp-fret', { hasText: /^9$/ }).click();
     await page.waitForTimeout(700);
     assert.equal((await pagesOf(page, noteId))[0].n, one, '9 ersetzt die 7 (gleich viele Striche)');
 
@@ -124,14 +124,14 @@ test('Gitarre: Vorlage anlegen, Tabs und Akkorde antippen, Mitspielen', { timeou
     await page.screenshot({ path: process.env.E2E_SHOT || '/tmp/gitarre-pixel.png' });
 
     // Mitspielen: Leiste, Seite scrollt
-    await page.locator('.gp-play').click();
+    await page.locator('.gp:not(.rp) .gp-play').click();
     await page.locator('.play-bar').waitFor();
-    assert.ok(await page.locator('.gp').isHidden(), 'Panel beim Spielen weg');
+    assert.ok(await page.locator('.gp:not(.rp)').isHidden(), 'Panel beim Spielen weg');
     const y0 = (await page.locator('.nz-page').first().boundingBox()).y;
     await until(async () => (await page.locator('.nz-page').first().boundingBox()).y < y0 - 5, { what: 'Auto-Scroll' });
     await page.getByRole('button', { name: 'Fertig' }).click();
     assert.ok(await page.locator('.play-bar').isHidden());
-    await page.locator('.gp').waitFor();
+    await page.locator('.gp:not(.rp)').waitFor();
     assert.equal((await pagesOf(page, noteId))[0].n, n2, 'Spielen ändert nichts');
 
     assertNoErrors(errors);

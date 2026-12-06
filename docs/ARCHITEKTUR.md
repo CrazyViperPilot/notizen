@@ -677,3 +677,30 @@ Für das Handy (Pixel 8a, Finger, ohne Stift) gebaut; ohne neue Datenstruktur.
 - **Vorlage:** Konto → Vorlagen → „Musik › Gitarre anlegen“ (`js/ink/gitarre-vorlage.js`): Ordner „Musik“ (vorhandener oben wird
   benutzt), Notiz „Gitarre“ mit einer Tab-Seite (Jingle Bells Teil 1, Happy Birthday) und einer Akkord-Seite (E, Em, A, Am, C, G, D, Dm).
 - **Tests:** `test/js/guitar.test.mjs`, `test/php/sync_test.php` (`test_sync_guitar_papers`), E2E `test/e2e/guitar.e2e.mjs` (Pixel 7).
+
+## 17. Schriftlich rechnen (Dez 2026)
+
+Lernhilfe für Klasse 5 und 6, ohne KI: die Aufgabe wird getippt (nicht erkannt), der Lösungsweg ist ausgerechnet.
+
+- **Rechenkern:** `js/ink/rechnen.js` (rein, ohne DOM). `parseTask(text)` liest eine Rechenart je Aufgabe (`+` bis 5 Zahlen, sonst
+  genau 2; `x * ×` → `·`, `/ ÷` → `:`, `-` → `−`, Punkt = Komma), Grenzen in `LIMITS` (9 Stellen vor, 4 nach dem Komma, Teiler höchstens
+  4 Ziffern, nichts Negatives, nicht durch 0). `solve(task, {divMode})` → `{items, lines, steps, rows, cols, result, answer, rest}`:
+  ein Kästchen-Raster (`items` = Zeichen in Zeile/Spalte, `small` = Übertrag, `edge` = Komma auf der Kästchenkante; `lines` = Striche
+  unter einer Zeile), jedes Element gehört zu einem Schritt, `steps` sind die Erklärtexte (Schritt 0 = Aufgabe). Verfahren wie im
+  Schulbuch: Addition mit Übertragszeile, Subtraktion im Ergänzungsverfahren mit Übertrag, Multiplikation zeilenweise ab der ersten
+  Ziffer des zweiten Faktors (Kommas am Schluss abzählen, Zeile „= …“), Division mit Herunterholen (Teiler mit Komma: Komma
+  verschieben; ganze Zahlen „mit Rest“ oder „mit Komma“ bis höchstens 4 Nachkommastellen, dann „…“). Zahlen als Ziffernfolgen/BigInt.
+  `layoutStrokes(sol, {x0, y0, cell, from, upto, colorOf})` setzt das Raster mit der Strich-Schrift (`glyphs.js`) als Stiftstriche.
+  `randomTask(op, level)`: Klasse 5 ganze Zahlen, Klasse 6 Kommazahlen; Teilaufgaben der Klasse 6 gehen auf.
+- **Oberfläche:** Werkzeug `calc` „Rechnen“ (Taste K) ist wie `music` ein Tipp-Werkzeug; `js/ui/rechnen-panel.js` unten: Tastenfeld
+  (0–9 , + − · : ⌫ C, Eingabefeld mit `inputmode=none`, echte Tastatur geht auch), Würfel je Rechenart, Klasse 5/6, „: mit Rest/mit
+  Komma“. Antippen wählt die Stelle (blaue Markierung, ins 5-mm-Raster gerastet, innerhalb der Ränder von „Rechenkästchen mit Rand“);
+  „Aufs Blatt“ schreibt nur die Aufgabe (darunter rechnet man selbst), der Cursor rückt unter den Platz der Lösung. „Lösungsweg“ öffnet
+  ein Blatt über dem Panel: Raster als Canvas (frühere Schritte blau, aktueller rot), Text, ◀ Zurück / Weiter ▶ / Alles, „Lösung aufs
+  Blatt“ (grün unter die zuletzt geschriebene Aufgabe, sonst samt Aufgabe an den Cursor; ein Undo-Schritt über `changeStrokes`).
+  Einstellungen in `localStorage 'notizen:rechnen'`. Gitarren- und Rechen-Panel teilen sich die Cursor-Markierung (`syncGuitar`
+  schließt erst, dann öffnet).
+- **Vorlage:** Konto → Vorlagen → „Mathe › Schriftlich rechnen anlegen“ (`js/ink/rechnen-vorlage.js`): Ordner „Mathe“, Notiz
+  „Schriftlich rechnen“ mit drei Seiten „Rechenkästchen mit Rand“ (Übungsaufgaben Klasse 5, Klasse 6, leere Seite).
+- **Tests:** `test/js/rechnen.test.mjs` (Einlesen, Beispiele, je 150 Zufallsaufgaben pro Rechenart und Klasse gegen BigInt, keine
+  doppelt belegten Kästchen, Breite), E2E `test/e2e/rechnen.e2e.mjs` (Pixel 7).

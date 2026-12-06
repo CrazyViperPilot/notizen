@@ -14,6 +14,7 @@ import { createGeodreieck } from './geodreieck.js';
 import { createCompass } from './compass.js';
 import { createLayersPanel } from './layers-panel.js';
 import { createGuitarPanel } from './guitar-panel.js';
+import { createRechnenPanel } from './rechnen-panel.js';
 import { h, toast, confirmDialog, dialog, menu, promptText } from './dom.js';
 import { serializeLearn } from '../ink/leitner.js';
 import { PEN_COLORS, PEN_COLOR_NAMES, HL_COLORS, HL_COLOR_NAMES } from '../config.js';
@@ -373,6 +374,16 @@ export async function mountEditor(el, { noteId }, ctx) {
     onPlay: () => startPlay(),
     toast,
   });
+  // ───── Rechnen: Aufgaben schriftlich lösen, Lösungsweg Schritt für Schritt (js/ui/rechnen-panel.js) ─────
+  const rechnen = createRechnenPanel(el.querySelector('.ed-body'), {
+    surface,
+    getPage: (id) => {
+      const p = pages.find((x) => x.id === id);
+      return p && typeof p.strokes === 'string' ? { paper: p.paper, orient: p.orient, size: p.size || 'a4' } : null;
+    },
+    getColor: () => toolbar.getTool().color,
+    toast,
+  });
   let playing = null;   // {raf, last, carry, paused}
   let wakeLock = null;
   let wantWake = false;
@@ -390,7 +401,12 @@ export async function mountEditor(el, { noteId }, ctx) {
   el.querySelector('.ed-body').append(playBar);
 
   function syncGuitar() {
-    if (toolbar.getTool().kind === 'music' && !playing) guitar.open(); else guitar.close();
+    // erst schließen, dann öffnen: beide Panels teilen sich die Cursor-Markierung der Seite
+    const kind = toolbar.getTool().kind;
+    if (kind !== 'music' || playing) guitar.close();
+    if (kind !== 'calc' || playing) rechnen.close();
+    if (kind === 'music' && !playing) guitar.open();
+    if (kind === 'calc' && !playing) rechnen.open();
     setWake(!!playing || guitar.isOpen());
   }
 
@@ -574,6 +590,7 @@ export async function mountEditor(el, { noteId }, ctx) {
     refreshPageInfo();
     refreshLayers();
     guitar.refresh();
+    rechnen.refresh();
   }
 
   function scheduleReload() {
@@ -867,6 +884,7 @@ export async function mountEditor(el, { noteId }, ctx) {
     setWake(false);
     document.removeEventListener('visibilitychange', onVisible);
     guitar.destroy();
+    rechnen.destroy();
     toolbar.destroy();
     surface.destroy();
     el.replaceChildren(h('div', { style: { padding: '24px' } },
@@ -890,6 +908,7 @@ export async function mountEditor(el, { noteId }, ctx) {
     setWake(false);
     document.removeEventListener('visibilitychange', onVisible);
     guitar.destroy();
+    rechnen.destroy();
     toolbar.destroy();
     surface.destroy();
     el.replaceChildren();

@@ -265,6 +265,37 @@
   .gp-info { flex-basis: 100%; order: 3; }
 }
 
+/* ───── Rechnen (js/ui/rechnen-panel.js): Tastenfeld unten, Lösungsweg als Blatt darüber ───── */
+.rp-input { font-size: 20px; letter-spacing: .02em; font-variant-numeric: tabular-nums; }
+.rp-keys { grid-template-columns: repeat(8, minmax(40px, 1fr)); max-width: 560px; }
+.rp-key { font-size: 20px; font-weight: 600; }
+.rp-op { color: var(--accent); }
+.rp-dicerow .gp-key { flex: 1 1 0; }
+.rp-sol { font-weight: 600; }
+.rp-view {
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 22;
+  max-height: 82%; overflow-y: auto; display: flex; flex-direction: column; gap: 6px;
+  padding: 8px 10px calc(10px + var(--safe-bottom));
+  background: var(--panel); border-top: 1px solid var(--line); box-shadow: 0 -6px 22px rgba(20, 30, 50, .2);
+  border-radius: 14px 14px 0 0;
+}
+.rp-vhead { display: flex; align-items: center; gap: 8px; }
+.rp-vtitle { flex: 1; font-weight: 600; font-size: 17px; }
+.rp-scroll { overflow-x: auto; display: flex; justify-content: center; padding: 2px 0; }
+.rp-canvas { display: block; border: 1px solid var(--line); border-radius: 6px; flex: none; }
+.rp-stepno { font-size: 13px; color: var(--muted); }
+.rp-steptext { margin: 0; font-size: 17px; line-height: 1.4; min-height: 3.2em; }
+.rp-vbtns { display: flex; gap: 6px; flex-wrap: wrap; }
+.rp-vbtns .btn { min-height: 44px; font-size: 16px; }
+.rp-next { flex: 1 1 140px; font-size: 18px !important; }
+@media (max-width: 480px) {
+  .rp-keys { grid-template-columns: repeat(8, 1fr); }
+  .rp-key { font-size: 19px; }
+  .rp-input { flex-basis: 100%; }
+  .rp .gp-put { flex: 1 1 0; }
+  .rp-steptext { font-size: 16px; }
+}
+
 /* Mitspielen: Leiste unten, Bildschirm bleibt an, die Seite scrollt langsam */
 .play-bar {
   position: absolute; left: 50%; bottom: calc(14px + var(--safe-bottom)); transform: translateX(-50%); z-index: 21;

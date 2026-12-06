@@ -48,7 +48,7 @@ export async function mountAccount(el, params, ctx) {
   const backupBtn = h('button', { className: 'btn primary', type: 'button', text: 'Backup herunterladen', onclick: () => run(downloadBackup()) });
   const restoreBtn = h('button', { className: 'btn', type: 'button', text: 'Backup einspielen…', onclick: () => restoreInput.click() });
 
-  // ── Vorlagen: fertige Notizbücher (js/ink/gitarre-vorlage.js) ──
+  // ── Vorlagen: fertige Notizbücher (js/ink/gitarre-vorlage.js, js/ink/rechnen-vorlage.js) ──
   let tplBusy = false;
   const guitarTplBtn = h('button', { className: 'btn', type: 'button', text: 'Musik › Gitarre anlegen', onclick: () => run(createGuitarTemplate()) });
 
@@ -66,6 +66,25 @@ export async function mountAccount(el, params, ctx) {
     } finally {
       tplBusy = false;
       guitarTplBtn.disabled = false;
+    }
+  }
+
+  const mathTplBtn = h('button', { className: 'btn', type: 'button', text: 'Mathe › Schriftlich rechnen anlegen', onclick: () => run(createMathTemplate()) });
+
+  async function createMathTemplate() {
+    if (tplBusy) return;
+    tplBusy = true;
+    mathTplBtn.disabled = true;
+    try {
+      const { createRechnenNotebook } = await import('../ink/rechnen-vorlage.js');
+      const { note } = await createRechnenNotebook(ctx.model);
+      toast('Notizbuch „Schriftlich rechnen“ im Ordner „Mathe“ angelegt', { type: 'ok', ms: 3000 });
+      ctx.navigate('#/n/' + note.id);
+    } catch (e) {
+      toast(plainMessage(e, 'Die Vorlage konnte nicht angelegt werden.'), { type: 'error', ms: 6000 });
+    } finally {
+      tplBusy = false;
+      mathTplBtn.disabled = false;
     }
   }
 
@@ -147,8 +166,8 @@ export async function mountAccount(el, params, ctx) {
         h('p', { className: 'muted acc-hint', text: 'Beim Einspielen landen die Notizen als Kopie in einem neuen Ordner „Import …“. Vorhandene Notizen bleiben unverändert.' }),
         restoreInput),
       section('Vorlagen',
-        h('p', { className: 'muted acc-hint', text: 'Legt den Ordner „Musik“ mit dem Notizbuch „Gitarre“ an: Tabs von Jingle Bells (Teil 1) und Happy Birthday und die Grundakkorde E, Em, A, Am, C, G, D, Dm. Mit dem Werkzeug „Gitarre“ (Taste M) setzt du weitere Bundzahlen und Akkorde durch Antippen.' }),
-        h('div', { className: 'acc-actions' }, guitarTplBtn)),
+        h('p', { className: 'muted acc-hint', text: 'Legt den Ordner „Musik“ mit dem Notizbuch „Gitarre“ an: Tabs von Jingle Bells (Teil 1) und Happy Birthday und die Grundakkorde E, Em, A, Am, C, G, D, Dm. Mit dem Werkzeug „Gitarre“ (Taste M) setzt du weitere Bundzahlen und Akkorde durch Antippen. „Mathe › Schriftlich rechnen“ legt Rechenkästchen mit Übungsaufgaben für Klasse 5 und 6 an; mit dem Werkzeug „Rechnen“ (Taste K) tippst du eigene Aufgaben ein und lässt dir den Lösungsweg Schritt für Schritt zeigen.' }),
+        h('div', { className: 'acc-actions' }, guitarTplBtn, mathTplBtn)),
       section('Passwort ändern', pwForm),
       section('Sitzung',
         h('div', { className: 'acc-actions' }, logoutAllBtn, logoutBtn),
