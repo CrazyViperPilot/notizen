@@ -16,7 +16,8 @@ import { createLayersPanel } from './layers-panel.js';
 import { createGuitarPanel } from './guitar-panel.js';
 import { createRechnenPanel } from './rechnen-panel.js';
 import { parseTabText, layoutImport, firstFreeStaff } from '../ink/tab-import.js';
-import { titleStrokes } from '../ink/guitar.js';
+import { placeTitle } from '../ink/guitar.js';
+import { boxOf, cleanTexts, liveTexts } from '../ink/texts.js';
 import { h, toast, confirmDialog, dialog, menu, promptText } from './dom.js';
 import { serializeLearn } from '../ink/leitner.js';
 import { PEN_COLORS, PEN_COLOR_NAMES, HL_COLORS, HL_COLOR_NAMES } from '../config.js';
@@ -373,6 +374,7 @@ export async function mountEditor(el, { noteId }, ctx) {
     getColor: () => toolbar.getTool().color,
     getMeta: (id) => model.pageMeta(pages.find((x) => x.id === id)),
     setMeta: (id, patch) => track(model.setPageMeta(id, patch)),
+    songPages: (id) => songPages(id),
     onPlay: () => startPlay(),
     onImport: (pageId, text) => importTabs(pageId, text),
     nextPage: (id) => { const i = pages.findIndex((x) => x.id === id); return i >= 0 && pages[i + 1] ? pages[i + 1].id : null; },
@@ -389,7 +391,7 @@ export async function mountEditor(el, { noteId }, ctx) {
       await settle();
       const p = await model.getPage(id);
       if (!p || pages.length <= 1 || (typeof p.strokes === 'string' && decodeStrokes(p.strokes).length)) return;
-      await model.deletePage(id);
+      await model.purge('page', id);   // war nur Überlauf, gehört nicht in den Papierkorb
       await reloadPages();
       refreshPageInfo();
     },
@@ -413,19 +415,26 @@ export async function mountEditor(el, { noteId }, ctx) {
     const meta = model.pageMeta(p);
     const start = firstFreeStaff(tabPage, existing);
     const out = layoutImport(events, tabPage, { startStaff: Math.max(0, start), color: toolbar.getTool().color });
-    if (start < 0) out.unshift({ strokes: [] });   // Seite voll: alles auf neue Seiten
+    if (start < 0) out.unshift({ strokes: [], texts: [] });   // Seite voll: alles auf neue Seiten
     const titled = (i) => (out.length > 1 && i > 0 ? `${title} (${i + 1})` : title);
     // Erste Seite: anhängen; Titel nur, wenn die Seite noch keinen hat
-    const first = out[0].strokes;
-    if (title && !meta.title) first.unshift(...titleStrokes(tabPage, title));
-    if (first.length) await model.saveStrokes(p.id, encodeStrokes([...existing, ...first]));
-    if (title && !meta.title) await model.setPageMeta(p.id, { title, label: meta.label || title });
+    const addTitle = (part, t, boxes) => {
+      const r = t ? placeTitle(tabPage, t, { boxes }) : null;
+      if (r) { part.strokes.unshift(...r.strokes); part.texts.push(r.text); }
+      return r ? t : undefined;
+    };
+    const boxesOf = (part) => part.texts.map((e) => boxOf(part.strokes.filter((s) => e.n.includes(s.id))));
+    const oldTexts = cleanTexts(meta.texts);
+    const t0 = addTitle(out[0], meta.title ? '' : title, [...boxesOf(out[0]), ...liveTexts(oldTexts, existing).map((t) => t.box)]);
+    if (out[0].strokes.length) {
+      await model.saveStrokes(p.id, encodeStrokes([...existing, ...out[0].strokes]), undefined, { texts: [...oldTexts, ...out[0].texts], title: t0 });
+    }
     let last = p.id;
     for (let i = 1; i < out.length; i++) {
       const np = await model.addPage(noteId, last, tabPage);
-      const t = title ? titled(i) : '';
-      await model.saveStrokes(np.id, encodeStrokes([...(t ? titleStrokes(tabPage, t) : []), ...out[i].strokes]));
-      if (t) await model.setPageMeta(np.id, { title: t });
+      const t = addTitle(out[i], title ? titled(i) : '', boxesOf(out[i]));
+      await model.saveStrokes(np.id, encodeStrokes(out[i].strokes), undefined, { texts: out[i].texts });
+      if (t) await model.setPageMeta(np.id, { title: t });   // ohne Lesezeichen: das hat nur die erste Seite
       last = np.id;
     }
     await reloadPages();
@@ -434,6 +443,18 @@ export async function mountEditor(el, { noteId }, ctx) {
     toast(out.length > 1 ? `Tabs importiert (${out.length} Seiten)` : 'Tabs importiert');
     return {};
   }
+
+  /** Seiten desselben Lieds: vom letzten Blatt mit eigenem Titel bis vor das nächste („Titel (2)“ gehört noch dazu). */
+  function songPages(id) {
+    const titles = pages.map((p) => { const t = surface.pageTitle(p.id); return (t === undefined ? model.pageMeta(p).title : t) || ''; });
+    const base = (t) => t.replace(/ \(\d+\)$/, '');
+    let a = Math.max(0, pages.findIndex((p) => p.id === id));
+    while (a > 0 && (!titles[a] || base(titles[a]) !== titles[a])) a--;
+    let b = a + 1;
+    while (b < pages.length && (!titles[b] || (titles[a] && base(titles[b]) === titles[a] && titles[b] !== titles[a]))) b++;
+    return pages.slice(a, b).map((p) => p.id);
+  }
+
   // ───── Rechnen: Aufgaben schriftlich lösen, Lösungsweg Schritt für Schritt (js/ui/rechnen-panel.js) ─────
   const rechnen = createRechnenPanel(el.querySelector('.ed-body'), {
     surface,
@@ -556,9 +577,9 @@ export async function mountEditor(el, { noteId }, ctx) {
 
   // ───── surface → model ─────
   surface.addEventListener('strokes', (e) => {
-    const { pageId, strokes, layers } = e.detail;
+    const { pageId, strokes, layers, texts, title } = e.detail;
     if (unloaded.has(pageId)) { drafts.set(pageId, strokes); return; }
-    track(model.saveStrokes(pageId, strokes, layers));
+    track(model.saveStrokes(pageId, strokes, layers, { texts, title }));
   });
 
   surface.addEventListener('pagechange', () => { refreshPageInfo(); refreshLayers(); });
@@ -645,6 +666,7 @@ export async function mountEditor(el, { noteId }, ctx) {
       covers: model.pageMeta(p).covers || [],
       learn: model.pageMeta(p).learn || null,
       layers: model.pageMeta(p).layers || null,
+      texts: model.pageMeta(p).texts || null,
     }));
     // keepView: the surface keeps unsaved local changes itself.
     surface.setPages(view, { keepView: !initial });

@@ -17,6 +17,7 @@ import { drawPage, drawPen, drawInk, drawHighlighter, setPageTransform } from '.
 import { PENCIL_ALPHA } from '../config.js';
 import { vocabLayout } from './paper.js';
 import { cleanLayers, serializeLayers, visibleStrokes, layerIndex, layersOfMeta, cleanName, MAX_LAYERS } from './layers.js';
+import { cleanTexts, liveTexts, serializeTexts, titleOf, pickTexts, dropTexts } from './texts.js';
 import { cleanLearn, answer as learnAnswer, pickNext, stats as learnStats, boxOf, isDue as isDueEntry, BOXES } from './leitner.js';
 
 const MAX_PAGE_CSS = 1100;      // max page width at zoom 1 (desktop)
@@ -41,6 +42,11 @@ function snap(s) {
 }
 const restore = (s) => snap(s);
 const copyLayers = (list) => (list ? list.map((l) => ({ ...l })) : null);
+/** Seitentexte (ink/texts.js) aus row.texts oder row.meta. */
+function textsOfRow(row) {
+  if (row.texts !== undefined) return cleanTexts(row.texts);
+  try { return cleanTexts((JSON.parse(row.meta || 'null') || {}).texts); } catch { return []; }
+}
 const layersKey = (list) => JSON.stringify(serializeLayers(list));
 
 /** Point in polygon (flat [x,y,…]), even-odd rule. */
@@ -103,6 +109,7 @@ class Surface extends EventTarget {
     this.detailState = null;    // {z, ox, oy} the detail canvas was rendered with
     this.guides = new Set();    // ruler / set square straightedges (addGuide)
     this.quiz = null;           // vocab quiz: {side: 'right'|'left', open: Map<pageId, Set<rowIndex>>}
+    this._mdrag = null;         // Ziehen der Markierung (Text verschieben)
     this._tap = null;           // finger tap candidate on a quiz cover
 
     this._build();
@@ -128,11 +135,11 @@ class Surface extends EventTarget {
       const layers = row.layers !== undefined ? cleanLayers(row.layers) : layersOfMeta(row.meta);
       const lkey = layersKey(layers);
       if (!P) {
-        P = { id: row.id, strokes: decodeStrokes(raw), raw, layers, layersRaw: lkey, div: null, canvas: null, rendered: false };
+        P = { id: row.id, strokes: decodeStrokes(raw), raw, layers, layersRaw: lkey, texts: textsOfRow(row), div: null, canvas: null, rendered: false };
       } else if ((raw !== P.raw || lkey !== P.layersRaw) && !this.saveTimers.has(P.id)) {
         // Changed elsewhere (sync). Local undo steps and a selection on this page no longer apply.
         if (this.sel && this.sel.P === P) this.clearSelection();
-        if (raw !== P.raw) { P.strokes = decodeStrokes(raw); P.raw = raw; }
+        if (raw !== P.raw) { P.strokes = decodeStrokes(raw); P.raw = raw; P.texts = textsOfRow(row); }
         if (lkey !== P.layersRaw) { P.layers = layers; P.layersRaw = lkey; this._emitLayers(P); }
         this._dropHistory(P.id);
         P.rendered = false;
@@ -169,7 +176,7 @@ class Surface extends EventTarget {
   /** Replace one page (e.g. after sync). */
   updatePage(row) {
     if (!this.byId.has(row.id)) return;
-    this.setPages(this.pages.map((P) => (P.id === row.id ? row : { id: P.id, paper: P.paper, orient: P.orient, size: P.size, bg: P.bg, strokes: P.raw, layers: serializeLayers(P.layers), under: P.underRaw, over: P.overRaw, covers: P.areas, learn: P.learn })), { keepView: true });
+    this.setPages(this.pages.map((P) => (P.id === row.id ? row : { id: P.id, paper: P.paper, orient: P.orient, size: P.size, bg: P.bg, strokes: P.raw, layers: serializeLayers(P.layers), texts: P.texts, under: P.underRaw, over: P.overRaw, covers: P.areas, learn: P.learn })), { keepView: true });
   }
 
   setTool(tool) {
@@ -228,7 +235,10 @@ class Surface extends EventTarget {
       for (let i = 0; i < pts.length; i += 3) { pts[i] -= Math.round(x0); pts[i + 1] -= Math.round(y0); }
       return { type: x.type, color: x.color, width: x.width, pts };
     });
-    return { v: 1, w: Math.round(x1 - x0), h: Math.round(y1 - y0), strokes };
+    const clip = { v: 1, w: Math.round(x1 - x0), h: Math.round(y1 - y0), strokes };
+    const texts = pickTexts(liveTexts(s.P.texts, s.P.strokes), s.strokes);
+    if (texts.length) clip.texts = texts;
+    return clip;
   }
 
   /**
@@ -248,7 +258,8 @@ class Surface extends EventTarget {
     const oy = Math.round(Math.max(0, Math.min(P.h - h, (vy0 + vy1 - h) / 2)));
     const before = P.strokes.map(snap);
     const added = [];
-    for (const c of clip.strokes) {
+    const byIndex = [];          // für clip.texts: Strich-Nummer → eingefügter Strich
+    for (const [index, c] of clip.strokes.entries()) {
       if (!c || !Array.isArray(c.pts) || c.pts.length < 3 || c.pts.length % 3 || c.pts.length > 300000) continue;
       if (!['p', 'h', 'b'].includes(c.type)) continue;
       const pts = Int32Array.from(c.pts, (v, i) => (i % 3 === 0 ? v + ox : i % 3 === 1 ? v + oy : v));
@@ -257,8 +268,10 @@ class Surface extends EventTarget {
       const st = { id: strokeId(), type: c.type, color, width: Number.isInteger(c.width) ? c.width : 1, pts };
       if (P.layers) st.layer = P.layers[this._activeIdx(P)].id;
       added.push(st);
+      byIndex[index] = st;
     }
     if (!added.length) return false;
+    P.texts.push(...dropTexts(clip.texts, byIndex));
     this.clearSelection();
     P.strokes.push(...added);
     this.sel = { P, strokes: added };
@@ -294,6 +307,7 @@ class Surface extends EventTarget {
         for (let i = 0; i < c.pts.length; i += 3) { c.pts[i] += off; c.pts[i + 1] += off; }
         return c;
       });
+      P.texts.push(...dropTexts(pickTexts(liveTexts(P.texts, P.strokes), s.strokes), copies));
       P.strokes.push(...copies);
       this.sel = { P, strokes: copies };
     } else if (action === 'color') {
@@ -424,6 +438,7 @@ class Surface extends EventTarget {
     this._undoEntry(e);
     this.redoStack.push(e);
     this._emitHistory();
+    if (e.tag) this.dispatchEvent(new CustomEvent('step', { detail: { dir: 'undo', tag: e.tag } }));
   }
 
   redo() {
@@ -433,13 +448,15 @@ class Surface extends EventTarget {
     this._redoEntry(e);
     this.history.push(e);
     this._emitHistory();
+    if (e.tag) this.dispatchEvent(new CustomEvent('step', { detail: { dir: 'redo', tag: e.tag } }));
   }
 
-  /** Die letzten n Undo-Schritte (auch auf verschiedenen Seiten) zu einem zusammenfassen. */
-  groupHistory(n) {
-    if (n < 2 || this.history.length < n) return;
+  /** Die letzten n Undo-Schritte (auch auf verschiedenen Seiten) zu einem zusammenfassen (tag siehe changeStrokes). */
+  groupHistory(n, tag = null) {
+    if (n < 1 || this.history.length < n) return;
+    if (n === 1) { if (tag) this.history[this.history.length - 1].tag = tag; return; }
     const items = this.history.splice(this.history.length - n, n);
-    this.history.push({ type: 'group', pageId: items[0].pageId, items });
+    this.history.push({ type: 'group', pageId: items[0].pageId, items, tag });
     this._emitHistory();
   }
 
@@ -447,7 +464,7 @@ class Surface extends EventTarget {
     if (e.type === 'group') { for (const it of [...e.items].reverse()) this._undoEntry(it); return; }
     const P = this.byId.get(e.pageId);
     if (!P) return;
-    if (e.type === 'add') P.strokes = P.strokes.filter((s) => s !== e.stroke);
+    if (e.type === 'add') P.strokes = P.strokes.filter((s) => s.id !== e.stroke.id);   // per id: nach 'replace' liegen dort Kopien
     else if (e.type === 'layers') this._applyLayerState(P, e.before);
     else if (e.type === 'replace') P.strokes = e.before.map(restore);
     else for (const it of [...e.items].sort((a, b) => a.index - b.index)) P.strokes.splice(it.index, 0, it.stroke);
@@ -461,7 +478,7 @@ class Surface extends EventTarget {
     if (e.type === 'add') P.strokes.push(e.stroke);
     else if (e.type === 'layers') this._applyLayerState(P, e.after);
     else if (e.type === 'replace') P.strokes = e.after.map(restore);
-    else { const gone = new Set(e.items.map((i) => i.stroke)); P.strokes = P.strokes.filter((s) => !gone.has(s)); }
+    else { const gone = new Set(e.items.map((i) => i.stroke.id)); P.strokes = P.strokes.filter((s) => !gone.has(s.id)); }
     this._pageChanged(P, true);
   }
 
@@ -521,14 +538,15 @@ class Surface extends EventTarget {
       const src = L[i];
       const id = this._newLayerId(P);
       L.splice(i + 1, 0, { id, name: cleanName(src.name.slice(0, 33) + ' Kopie'), hidden: false });
+      const own = P.strokes.filter((s) => s.layer === src.id);   // nach _ensureLayers hat jeder Strich eine gültige Ebene
       const copies = [];
-      for (const s of P.strokes) {
-        if (s.layer !== src.id) continue;   // nach _ensureLayers hat jeder Strich eine gültige Ebene
+      for (const s of own) {
         const c = snap(s);
         c.id = strokeId();
         c.layer = id;
         copies.push(c);
       }
+      P.texts.push(...dropTexts(pickTexts(liveTexts(P.texts, P.strokes), own), copies));
       P.strokes.push(...copies);
       active = id;
     } else if (action === 'remove') {
@@ -589,14 +607,17 @@ class Surface extends EventTarget {
 
   /**
    * In einem Schritt (ein Undo-Eintrag) Striche entfernen und hinzufügen: `remove(stroke)` → true entfernt (nur Striche der
-   * aktiven, sichtbaren Ebene), `add` = fertige Striche ({type, color, width, pts}) auf die aktive Ebene.
+   * aktiven, sichtbaren Ebene), `add` = fertige Striche ({type, color, width, pts}) auf die aktive Ebene (oder auf `layer`,
+   * wenn der Strich eine vorhandene nennt).
+   * texts: Texteinträge (ink/texts.js makeText) zu den neuen Strichen. tag: beliebiger Wert, kommt beim Rückgängigmachen
+   * und Wiederholen dieses Schritts im Ereignis 'step' {dir, tag} zurück. visible: auch Striche anderer sichtbarer Ebenen.
    * Rückgabe: Anzahl entfernter Striche, oder null, wenn nichts geändert wurde (Seite fehlt, nur lesen, nichts zu tun).
    */
-  changeStrokes(pageId, remove, add = []) {
+  changeStrokes(pageId, remove, add = [], { texts = [], tag = null, visible = false } = {}) {
     const P = this.byId.get(pageId);
     if (this.readOnly || !P) return null;
     const before = P.strokes.map(snap);
-    const gone = typeof remove === 'function' ? new Set(P.strokes.filter((x) => this._editable(P, x) && remove(x))) : new Set();
+    const gone = typeof remove === 'function' ? new Set(P.strokes.filter((x) => (visible ? this._visibleStroke(P, x) : this._editable(P, x)) && remove(x))) : new Set();
     const list = Array.isArray(add) ? add : [];
     if (!gone.size && !list.length) return null;
     if (gone.size) {
@@ -604,7 +625,8 @@ class Surface extends EventTarget {
       if (this.sel && this.sel.P === P) this.clearSelection();
     }
     let layer = null;
-    if (P.layers && list.length) {
+    const known = (id) => !!id && !!P.layers && P.layers.some((l) => l.id === id);
+    if (P.layers && list.some((s) => !known(s.layer))) {
       const li = this._activeIdx(P);
       layer = P.layers[li].id;
       if (P.layers[li].hidden) {
@@ -614,17 +636,35 @@ class Surface extends EventTarget {
     }
     for (const s of list) {
       const st = { id: s.id || strokeId(), type: s.type === 'h' || s.type === 'b' ? s.type : 'p', color: s.color, width: s.width | 0, pts: Int32Array.from(s.pts) };
-      if (layer) st.layer = layer;
+      if (known(s.layer)) st.layer = s.layer;
+      else if (layer) st.layer = layer;
       P.strokes.push(st);
     }
-    this._pushHistory({ type: 'replace', pageId: P.id, before, after: P.strokes.map(snap) });
+    P.texts.push(...cleanTexts(texts));
+    this._pushHistory({ type: 'replace', pageId: P.id, before, after: P.strokes.map(snap), tag });
     this._pageChanged(P, true);
     return gone.size;
   }
 
-  /** Markierung (Cursor des Tipp-Werkzeugs): {pageId, rect: [x, y, w, h] in Seiteneinheiten} oder null. */
+  /** Greifbare Texte einer Seite auf sichtbaren Ebenen (ink/texts.js liveTexts). */
+  pageTexts(pageId) {
+    const P = this.byId.get(pageId);
+    return P ? liveTexts(P.texts, P.strokes).filter((t) => t.strokes.every((s) => this._visibleStroke(P, s))) : [];
+  }
+
+  /** Titel laut Texteinträgen: Text, null (entfernt) oder undefined (die Seite hat keinen Titel-Eintrag). */
+  pageTitle(pageId) {
+    const P = this.byId.get(pageId);
+    return P ? titleOf(P.texts, P.strokes) : undefined;
+  }
+
+  /**
+   * Markierung (Cursor des Tipp-Werkzeugs): {pageId, rect: [x, y, w, h] in Seiteneinheiten, drag?: Set der Strich-ids} oder
+   * null. Mit `drag` lassen sich diese Striche an der Markierung ziehen; am Ende kommt 'markerdrag' {pageId, dx, dy}
+   * (Seiteneinheiten), die Striche liegen dann wieder am alten Platz – das Werkzeug entscheidet, wohin es sie setzt.
+   */
   setMarker(m) {
-    this.marker = m && this.byId.has(m.pageId) && Array.isArray(m.rect) ? { pageId: m.pageId, rect: m.rect.slice(0, 4) } : null;
+    this.marker = m && this.byId.has(m.pageId) && Array.isArray(m.rect) ? { pageId: m.pageId, rect: m.rect.slice(0, 4), drag: m.drag || null } : null;
     this._placeMarker();
   }
 
@@ -676,6 +716,48 @@ class Surface extends EventTarget {
     st.transform = `translate3d(${r.x + x * f}px, ${r.y + y * f}px, 0)`;
     st.width = Math.max(8, w * f) + 'px';
     st.height = Math.max(8, h * f) + 'px';
+    st.borderStyle = m.drag ? 'dashed' : 'solid';
+  }
+
+  /** Liegt der Punkt (Bildschirm) auf der ziehbaren Markierung? Trefferfläche mindestens 44 px. */
+  _startMarkerDrag(e, pt) {
+    const m = this.marker;
+    const P = m && m.drag ? this.byId.get(m.pageId) : null;
+    if (!P) return;
+    const r = this._screenRect(P), f = this.z * this.k;
+    const cx = r.x + (m.rect[0] + m.rect[2] / 2) * f, cy = r.y + (m.rect[1] + m.rect[3] / 2) * f;
+    if (Math.abs(pt.x - cx) > Math.max(22, (m.rect[2] * f) / 2 + 4) || Math.abs(pt.y - cy) > Math.max(22, (m.rect[3] * f) / 2 + 4)) return;
+    const strokes = P.strokes.filter((s) => m.drag.has(s.id));
+    if (strokes.length) this._mdrag = { id: e.pointerId, P, pt, rect: m.rect.slice(), orig: strokes.map((s) => [s, s.pts]), moved: false, dx: 0, dy: 0 };
+  }
+
+  _moveMarkerDrag(pt) {
+    const d = this._mdrag, f = this.z * this.k;
+    if (!d.moved && Math.hypot(pt.x - d.pt.x, pt.y - d.pt.y) < 8) return;
+    d.moved = true;
+    const [x, y, w, h] = d.rect;   // Rahmen bleibt auf dem Blatt
+    d.dx = Math.round(Math.max(-x, Math.min(d.P.w - x - w, (pt.x - d.pt.x) / f)));
+    d.dy = Math.round(Math.max(-y, Math.min(d.P.h - y - h, (pt.y - d.pt.y) / f)));
+    this._shiftDragged(d.dx, d.dy);
+  }
+
+  _shiftDragged(dx, dy) {
+    const d = this._mdrag;
+    for (const [s, orig] of d.orig) {
+      s.pts = dx || dy ? orig.map((v, i) => (i % 3 === 0 ? v + dx : i % 3 === 1 ? v + dy : v)) : orig;
+      delete s._bb;
+    }
+    if (this.marker) { this.marker.rect = [d.rect[0] + dx, d.rect[1] + dy, d.rect[2], d.rect[3]]; this._placeMarker(); }
+    this._pageChanged(d.P, true);
+  }
+
+  /** Ziehen beenden: Striche zurück; bei `drop` meldet 'markerdrag', wohin gezogen wurde. */
+  _endMarkerDrag(drop) {
+    const d = this._mdrag;
+    if (!d) return;
+    if (d.moved) this._shiftDragged(0, 0);
+    this._mdrag = null;
+    if (drop && d.moved) this.dispatchEvent(new CustomEvent('markerdrag', { detail: { pageId: d.P.id, dx: d.dx, dy: d.dy } }));
   }
 
   zoom() { return this.z; }
@@ -1396,7 +1478,10 @@ class Surface extends EventTarget {
     P.raw = encodeStrokes(P.strokes);
     P.layersRaw = layersKey(P.layers);
     // layers: meta.layers in Speicherform (null = Seite ohne Ebenen); wird zusammen mit den Strichen gespeichert
-    this.dispatchEvent(new CustomEvent('strokes', { detail: { pageId: id, strokes: P.raw, layers: serializeLayers(P.layers) } }));
+    // texts, title: meta.texts und Seitentitel (ink/texts.js), title undefined = unverändert lassen
+    this.dispatchEvent(new CustomEvent('strokes', { detail: {
+      pageId: id, strokes: P.raw, layers: serializeLayers(P.layers), texts: serializeTexts(P.texts, P.strokes), title: titleOf(P.texts, P.strokes),
+    } }));
   }
 
   _pushHistory(e) {
@@ -1485,6 +1570,8 @@ class Surface extends EventTarget {
       if (this._mtap) { this._mtap.start.set(e.pointerId, pt); this._mtap.max = Math.max(this._mtap.max, this.touches.size); }
       this._cancelLongPress();
       if (this.touches.size === 1 && e.pointerType === 'touch' && !this._tapTool()) this._armLongPress(e.pointerId, pt);
+      this._endMarkerDrag(false);   // zweiter Finger: kein Ziehen
+      if (this.touches.size === 1 && this._tapTool()) this._startMarkerDrag(e, pt);
       this._startGesture();
     }
   }
@@ -1559,6 +1646,7 @@ class Surface extends EventTarget {
     }
     if (this._lp && this._lp.id === e.pointerId && Math.hypot(mp.x - this._lp.pt.x, mp.y - this._lp.pt.y) > 10) this._cancelLongPress();
     if (this._lpDone) return; // color picked: finger rests, no panning
+    if (this._mdrag && this._mdrag.id === e.pointerId) { this._moveMarkerDrag(mp); return; }
     this._moveGesture(e.timeStamp);
   }
 
@@ -1571,6 +1659,11 @@ class Surface extends EventTarget {
     if (!this.touches.has(e.pointerId)) return;
     this.touches.delete(e.pointerId);
     this._cancelLongPress();
+    if (this._mdrag && this._mdrag.id === e.pointerId) {
+      const moved = this._mdrag.moved;
+      this._endMarkerDrag(e.type === 'pointerup');
+      if (moved) { this._ttap = null; this._mtap = null; this.gesture = null; return; }
+    }
     if (this._lpDone) {
       if (!this.touches.size) { this._lpDone = false; this.gesture = null; this._tap = null; }
       return;
@@ -1606,7 +1699,7 @@ class Surface extends EventTarget {
 
   _lost(e) {
     if (this.drawing && e.pointerId === this.drawing.pointerId) this._endDraw();
-    else if (this.touches.has(e.pointerId)) { this.touches.delete(e.pointerId); this._endGesture(e.timeStamp); }
+    else if (this.touches.has(e.pointerId)) { this._endMarkerDrag(false); this.touches.delete(e.pointerId); this._endGesture(e.timeStamp); }
   }
 
   _wheel(e) {

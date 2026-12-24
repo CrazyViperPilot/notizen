@@ -125,6 +125,18 @@ const G = {
   '"': { w: 2, p: [[[0.4, 0], [0.4, 1.8]], [[1.6, 0], [1.6, 1.8]]] },
   '&': { w: 4, p: [[[4, 6], [1, 2], [1, 0.8], [1.8, 0], [2.6, 0.8], [2.4, 1.8], [0.4, 3.6], [0.2, 5], [1.2, 6], [2.6, 5.6], [4, 3.6]]] },
   '°': { w: 1.6, p: [ring(0.8, 0.8, 0.8, 0.8)] },
+  '%': { w: 4.6, p: [[[4.2, 0], [0.4, 6]], ring(1, 1.2, 1, 1.2), ring(3.6, 4.8, 1, 1.2)] },
+  '*': { w: 2.6, p: [[[1.3, 0], [1.3, 2.8]], [[0.1, 0.7], [2.5, 2.1]], [[2.5, 0.7], [0.1, 2.1]]] },
+  '[': { w: 1.5, p: [[[1.5, -0.6], [0.2, -0.6], [0.2, 6.6], [1.5, 6.6]]] },
+  ']': { w: 1.5, p: [[[0, -0.6], [1.3, -0.6], [1.3, 6.6], [0, 6.6]]] },
+  '_': { w: 3.6, p: [[[0, 7], [3.6, 7]]] },
+  '@': { w: 6, p: [ring(3, 3.4, 1.3, 1.5), cat([[4.3, 2], [4.3, 4.2]], arc(5, 4.2, 0.7, 0.8, 180, 0), arc(3, 3.2, 3, 3.4, 0, -290))] },
+  '€': { w: 4.4, p: [arc(2.6, 3, 2.1, 3, 315, 45), [[0, 2.3], [3.4, 2.3]], [[0, 3.7], [3, 3.7]]] },
+  '<': { w: 3.4, p: [[[3.2, 1.4], [0.2, 3.6], [3.2, 5.8]]] },
+  '>': { w: 3.4, p: [[[0.2, 1.4], [3.2, 3.6], [0.2, 5.8]]] },
+  // Vorzeichen (Akkordnamen wie F♯m, B♭)
+  '♯': { w: 3, p: [[[0.9, 0.4], [0.9, 6.4]], [[2.1, -0.2], [2.1, 5.8]], [[0, 2.5], [3, 1.7]], [[0, 4.5], [3, 3.7]]] },
+  '♭': { w: 2.4, p: [cat([[0.2, -0.4], [0.2, 6]], [[1.6, 5], [2.3, 3.9], [2, 3], [1.2, 2.9], [0.2, 3.7]])] },
 };
 
 // Umlaute: Grundbuchstabe mit zwei Punkten
@@ -134,18 +146,44 @@ for (const [u, base, y] of [['Ä', 'A', -1.1], ['Ö', 'O', -1.1], ['Ü', 'U', -1
   G[u] = { w: b.w, p: [...b.p, ...dots(y, x0, x1)] };
 }
 
+// Akzente über dem Grundbuchstaben (Oberkante top) und die Cedille darunter
+const ACCENTS = {
+  '´': (x, y) => [[x - 0.5, y], [x + 0.6, y - 1.1]],
+  '`': (x, y) => [[x + 0.5, y], [x - 0.6, y - 1.1]],
+  '^': (x, y) => [[x - 0.9, y], [x, y - 1.1], [x + 0.9, y]],
+  '~': (x, y) => [[x - 1.1, y - 0.2], [x - 0.5, y - 0.8], [x + 0.5, y - 0.2], [x + 1.1, y - 0.8]],
+  '¸': (x) => [[x, 6], [x + 0.2, 6.7], [x + 0.7, 7.1], [x + 0.2, 7.7], [x - 0.5, 7.6]],
+};
+for (const [ch, base, acc] of [
+  ['é', 'e', '´'], ['è', 'e', '`'], ['ê', 'e', '^'], ['á', 'a', '´'], ['à', 'a', '`'], ['â', 'a', '^'], ['ñ', 'n', '~'], ['ç', 'c', '¸'],
+  ['É', 'E', '´'], ['È', 'E', '`'], ['Ê', 'E', '^'], ['Á', 'A', '´'], ['À', 'A', '`'], ['Â', 'A', '^'], ['Ñ', 'N', '~'], ['Ç', 'C', '¸'],
+]) {
+  const b = G[base];
+  const upper = base === base.toUpperCase();
+  G[ch] = { w: b.w, p: [...b.p, ACCENTS[acc](b.w / 2, upper ? -0.8 : 1.2)] };
+}
+
+// Typografische Zeichen (setzt die Bildschirmtastatur von selbst) → vorhandene Glyphen
+const SAME = {
+  '’': "'", '‘': "'", '‚': ',', '´': "'", '`': "'", '“': '"', '”': '"', '„': '"', '«': '"', '»': '"', '—': '–', '‑': '-', '\u00a0': ' ',
+};
+const has = (ch) => Object.prototype.hasOwnProperty.call(G, ch);
+
 /** Kann die Schrift dieses Zeichen darstellen? */
-export const hasGlyph = (ch) => Object.prototype.hasOwnProperty.call(G, ch);
+export const hasGlyph = (ch) => has(ch) || (Object.prototype.hasOwnProperty.call(SAME, ch) && has(SAME[ch]));
+
+/** Zeichen eines Texts, die sich nicht setzen lassen (jedes einmal), z. B. Emojis. */
+export const missingGlyphs = (text) => [...new Set([...String(text).normalize('NFC')])].filter((ch) => !hasGlyph(ch));
 
 /** Glyphe eines Zeichens (Unbekanntes → „?“). */
 function glyph(ch) {
-  return G[ch] || G['?'];
+  return has(ch) ? G[ch] : G[SAME[ch]] || G['?'];
 }
 
 /** Breite eines Texts in Raster-Einheiten (ohne Abstand nach dem letzten Zeichen). */
 function rasterWidth(text) {
   let w = 0;
-  const chars = [...String(text)];
+  const chars = [...String(text).normalize('NFC')];
   chars.forEach((ch, i) => { w += glyph(ch).w + (i < chars.length - 1 ? GAP : 0); });
   return w;
 }
@@ -167,7 +205,7 @@ export function textPolylines(text, x, y, cap, { align = 'left', valign = 'base'
   const by = valign === 'middle' ? y + cap / 2 : y;   // Grundlinie
   const top = by - cap;
   const out = [];
-  for (const ch of String(text)) {
+  for (const ch of String(text).normalize('NFC')) {
     const g = glyph(ch);
     for (const line of g.p) {
       const pts = [];

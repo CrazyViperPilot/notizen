@@ -262,9 +262,14 @@ export async function duplicatePage(pageId) {
   if (!p || typeof p.strokes !== 'string') return null;
   const pos = await posAfter(p.note_id, pageId);
   const copy = { ...newPage(p.note_id, pos, p.paper, p.orient, Date.now(), p.size), bg: p.bg || null, strokes: p.strokes, bytes: p.strokes.length };
-  // Ebenen gehören zum Inhalt und werden mitkopiert (Lesezeichen, Lernstand, Abdeckungen nicht)
-  const layers = pageMeta(p).layers;
-  if (Array.isArray(layers) && layers.length) copy.meta = JSON.stringify({ layers });
+  // Lesezeichen, Lernstand und Abdeckungen bleiben beim Original
+  // Ebenen und Texte (meta.texts) gehören zum Inhalt und werden mitkopiert, der Titel auf Gitarrenblättern auch
+  const { layers, texts, title } = pageMeta(p);
+  const m = {};
+  if (Array.isArray(layers) && layers.length) m.layers = layers;
+  if (Array.isArray(texts) && texts.length) m.texts = texts;
+  if (title && (p.paper === 'tab' || p.paper === 'chord')) m.title = title;
+  if (Object.keys(m).length) copy.meta = JSON.stringify(m);
   const r = await write('page', copy, { touch: false });
   await touchNote(p.note_id, true);
   return r;
@@ -407,15 +412,24 @@ export async function setPaper(id, paper, orient, size, { scale = false } = {}) 
 
 /**
  * Saves the strokes of a page. layers (optional): meta.layers in storage form (ink/layers.js) or null (page without
- * layers); undefined leaves meta untouched. Strokes and layers are written together (one row write).
+ * layers); undefined leaves meta untouched. texts: meta.texts (ink/texts.js) or null, title: page title (null = removed);
+ * undefined = unchanged. The bookmark (label) follows the title as long as it still says the same. Everything is written
+ * together (one row write).
  */
-export async function saveStrokes(pageId, strokes, layers) {
+export async function saveStrokes(pageId, strokes, layers, { texts, title } = {}) {
   const p = await getPage(pageId);
   if (!p) return p;
   let meta = p.meta || null;
-  if (layers !== undefined) {
+  if (layers !== undefined || texts !== undefined || title !== undefined) {
     const m = pageMeta(p);
-    if (Array.isArray(layers) && layers.length) m.layers = layers; else delete m.layers;
+    if (layers !== undefined) { if (Array.isArray(layers) && layers.length) m.layers = layers; else delete m.layers; }
+    if (texts !== undefined) { if (Array.isArray(texts) && texts.length) m.texts = texts; else delete m.texts; }
+    if (title !== undefined && (title || null) !== (m.title || null)) {
+      if ((m.label || null) === (m.title || null)) { if (title) m.label = String(title).slice(0, 80); else delete m.label; }
+      if (title) m.title = title; else delete m.title;
+    }
+    // Die Striche sind wichtiger als die Texteinträge: wird es zu viel, bleiben die Texte einfache Striche
+    if (JSON.stringify(m).length > 32000) delete m.texts;
     meta = Object.keys(m).length ? JSON.stringify(m) : null;
     if (meta && meta.length > 32000) throw new Error('Seiten-Daten zu groß');
   }
@@ -544,7 +558,7 @@ export function scaleStrokes(str, f) {
   return encodeStrokes(list);
 }
 
-/** Parsed meta of a page row: {label?, learn?, covers?, layers?}; anything broken → {}. */
+/** Parsed meta of a page row: {label?, title?, learn?, covers?, layers?, texts?, rechnen?}; anything broken → {}. */
 export function pageMeta(page) {
   if (!page || typeof page.meta !== 'string' || !page.meta) return {};
   try {

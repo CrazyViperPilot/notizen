@@ -16,11 +16,11 @@
 // parseTabText(text) → {title, events}
 //   events: {t: 'col', notes: [{string, value}], adv}  – eine Spalte (string 0 = hohe e … 5 = tiefe E); adv = Spalten
 //           {t: 'bar'} · {t: 'gap'} · {t: 'chord', name} · {t: 'label', text} · {t: 'break'}
-// layoutImport(events, page, {startStaff, color}) → [{strokes}] – eine Liste von Seiten (erste = die angegebene Seite,
-//   ab startStaff; weitere = neue Tab-Seiten gleicher Größe), jede mit fertigen Strichen.
+// layoutImport(events, page, {startStaff, color}) → [{strokes, texts}] – eine Liste von Seiten (erste = die angegebene Seite,
+//   ab startStaff; weitere = neue Tab-Seiten gleicher Größe), jede mit fertigen Strichen und den Texteinträgen (texts.js) der Abschnitts- und Akkordnamen.
 // firstFreeStaff(page, strokes) → erstes System, über und auf dem noch nichts steht (oder -1).
 
-import { tabLayout, placeTabKey, placeChord, placeText, STRING_NAMES, TAB } from './guitar.js';
+import { tabLayout, placeTabKey, placeChord, placeSection, STRING_NAMES, TAB } from './guitar.js';
 import { textWidth } from './glyphs.js';
 import { bbox } from './stroke.js';
 
@@ -198,7 +198,7 @@ export function parseTabText(text) {
 
 /** Steht auf oder über System `staff` schon etwas? */
 function staffUsed(L, staff, strokes) {
-  const y0 = L.staves[staff] - 110, y1 = L.staves[staff] + L.staffH + 20;
+  const y0 = L.staves[staff] - (staff ? 150 : 110), y1 = L.staves[staff] + L.staffH + 20;
   return strokes.some((s) => { const b = bbox(s); return b[3] >= y0 && b[1] <= y1 && b[0] >= L.x1 - 10; });
 }
 
@@ -214,25 +214,26 @@ export function firstFreeStaff(page, strokes = []) {
 }
 
 /**
- * Ereignisse auf Tab-Systeme verteilen. Rückgabe: [{strokes}] je Seite (die erste ist `page` ab startStaff).
+ * Ereignisse auf Tab-Systeme verteilen. Rückgabe: [{strokes, texts}] je Seite (die erste ist `page` ab startStaff).
  * Ein Abschnitt (zwischen zwei 'break') beginnt auf einem neuen System; zu lange Abschnitte laufen ins nächste um.
  */
 export function layoutImport(events, page, { startStaff = 0, color = 0 } = {}) {
   const tab = { paper: 'tab', orient: page.orient || 'p', size: page.size || 'a4' };
   const L = tabLayout(tab.orient, tab.size);
-  const pages = [{ strokes: [] }];
+  const pages = [{ strokes: [], texts: [] }];
   let staff = Math.max(0, startStaff), col = 1, nameFree = 1, fresh = true, label = null;
   const out = () => pages[pages.length - 1].strokes;
 
+  const put = (r) => { out().push(...r.strokes); pages[pages.length - 1].texts.push(r.text); };
+
   const newStaff = () => {
     staff++;
-    if (staff >= L.staves.length) { pages.push({ strokes: [] }); staff = 0; }
+    if (staff >= L.staves.length) { pages.push({ strokes: [], texts: [] }); staff = 0; }
     col = 1; nameFree = 1; fresh = true;
   };
   const touch = () => {   // Etwas kommt auf das aktuelle System: ggf. Abschnittsbeschriftung darüber
     if (fresh && label) {
-      out().push(...placeText(tab, { kind: 'free', x: L.x1, y: L.staves[staff] - 60 }, label, { cap: 34, color }).strokes);
-      nameFree = Math.max(nameFree, Math.ceil((textWidth(label, 34) + 40) / L.step) + 1);   // Akkordnamen rechts daneben
+      put(placeSection(tab, staff, label, { color }));
       label = null;
     }
     fresh = false;
@@ -253,7 +254,7 @@ export function layoutImport(events, page, { startStaff = 0, color = 0 } = {}) {
       if (Math.max(col, nameFree) + span - 1 > L.cols + 1) newStaff();
       touch();
       const at = Math.max(col, nameFree);
-      out().push(...placeChord(tab, { kind: 'name', staff, col: at }, { name: e.name }, { mode: 'name', color }).strokes);
+      put(placeChord(tab, { kind: 'name', staff, col: at }, { name: e.name }, { mode: 'name', color }));
       nameFree = at + span;
       col = at;
       continue;

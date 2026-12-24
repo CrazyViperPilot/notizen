@@ -7,12 +7,17 @@
 //   {kind: 'tab', staff, string, col}  – Tab-Papier: System, Saite (0 = hohe e-Saite oben … 5 = tiefe E-Saite), Spalte
 //   {kind: 'cell', index}              – Akkord-Papier: Kästchen (zeilenweise von links oben)
 //   {kind: 'name', staff, col}         – Akkordname über einem Tab-System
+//   {kind: 'section', row}             – Abschnittsname (Strophe, Refrain …) am linken Rand über System bzw. Kästchenreihe
 //   {kind: 'free', x, y}               – sonst: frei an der angetippten Stelle
+//
+// Abschnittsnamen, Akkordnamen, freier Text und Titel bekommen zusätzlich einen Texteintrag (ink/texts.js), damit sie
+// sich später als Ganzes antippen, ändern, verschieben und löschen lassen.
 
 import { pageDims } from '../config.js';
 import { strokeId } from './codec.js';
 import { textPolylines, textWidth } from './glyphs.js';
 import { bbox } from './stroke.js';
+import { makeText } from './texts.js';
 
 export const STRING_NAMES = ['e', 'B', 'G', 'D', 'A', 'E'];   // von oben (hohe e-Saite) nach unten, wie in Tabs üblich
 
@@ -100,7 +105,8 @@ function stroke(poly, color, width = 1, p = INK) {
 }
 
 function textStrokes(text, x, y, cap, color, opts) {
-  return textPolylines(text, x, y, cap, opts).map((poly) => stroke(poly, color, 1, opts && opts.p ? opts.p : INK));
+  const thin = !!opts && opts.valign !== 'middle' && cap < 40;   // kleine Schrift dünn, sonst laufen die Buchstaben zu
+  return textPolylines(text, x, y, cap, opts).map((poly) => stroke(poly, color, thin ? 0 : 1, thin ? 220 : opts && opts.p ? opts.p : INK));
 }
 
 /** Gefüllter Kreis (Griffpunkt) als Spirale eines dicken Strichs. */
@@ -240,6 +246,10 @@ export function cursorRect(page, c, { mode = 'tab' } = {}) {
     const x = L.x1 + c.col * L.step, top = L.staves[c.staff];
     return [x - 24, top - 110, 140, 80];
   }
+  if (c.kind === 'section') {
+    const p = sectionPoint(page, c.row);
+    if (p) return [p.x - 8, p.y - p.cap - 10, 330, p.cap + 26];
+  }
   if (c.kind === 'cell') {
     const cell = chordLayout(page.orient, page.size).cells[c.index];
     if (cell) return [cell.cx - CHORD.cellW / 2 + 40, cell.top + 20, CHORD.cellW - 80, CHORD.cellH - 50];
@@ -283,7 +293,7 @@ function stepCol(c, L) {
 
 /**
  * Akkord am Cursor setzen. mode 'diagram' (Akkordbild) oder 'name' (nur der Name, z. B. über einem Tab-System).
- * Rückgabe {strokes, next}.
+ * Rückgabe {strokes, next, text} (text = Texteintrag bei einem Namen, sonst null).
  */
 export function placeChord(page, c, chord, { mode = 'diagram', color = 0 } = {}) {
   if (c.kind === 'cell') {
@@ -293,7 +303,7 @@ export function placeChord(page, c, chord, { mode = 'diagram', color = 0 } = {})
     const strokes = mode === 'name'
       ? textStrokes(chord.name, cell.cx, cell.top + CHORD.nameY, CHORD.name, color, { align: 'center', p: 170 })
       : chordDiagramStrokes(chord, cell.cx, cell.top, { box: false, color });
-    return { strokes, next: { kind: 'cell', index: Math.min(L.cells.length - 1, c.index + 1) } };
+    return { strokes, text: mode === 'name' ? makeText('c', chord.name, CHORD.name, strokes) : null, next: { kind: 'cell', index: Math.min(L.cells.length - 1, c.index + 1) } };
   }
   if (c.kind === 'name') {
     const L = tabLayout(page.orient, page.size);
@@ -302,23 +312,79 @@ export function placeChord(page, c, chord, { mode = 'diagram', color = 0 } = {})
     const span = Math.ceil((textWidth(chord.name, 50) + 60) / L.step);
     let next = { ...c, col: c.col + Math.max(2, span) };
     if (next.col > L.cols) next = c.staff < L.staves.length - 1 ? { ...c, staff: c.staff + 1, col: 1 } : { ...c, col: L.cols };
-    return { strokes, next };
+    return { strokes, text: makeText('c', chord.name, 50, strokes), next };
   }
   const { w } = dimsOf(page);
   if (mode === 'name') {
     const strokes = textStrokes(chord.name, c.x, c.y, 50, color, { p: 170 });
-    return { strokes, next: { ...c, x: clamp(Math.round(c.x + textWidth(chord.name, 50) + 70), 0, w) } };
+    return { strokes, text: makeText('c', chord.name, 50, strokes), next: { ...c, x: clamp(Math.round(c.x + textWidth(chord.name, 50) + 70), 0, w) } };
   }
   const strokes = chordDiagramStrokes(chord, c.x, c.y, { box: true, color });
   return { strokes, next: { ...c, x: clamp(c.x + 480, 0, w) } };
 }
 
-/** Text (z. B. Liedtitel) mit Versalhöhe `cap` linksbündig an der Cursorstelle; danach eine Zeile tiefer. */
+/** Text mit Versalhöhe `cap` linksbündig an der Cursorstelle (Grundlinie); danach eine Zeile tiefer. {strokes, next, text}. */
 export function placeText(page, c, text, { cap = 50, color = 0 } = {}) {
   const pt = cursorPoint(page, c);
   const { h } = dimsOf(page);
   const strokes = textStrokes(text, pt.x, pt.y, cap, color, { p: 170 });
-  return { strokes, next: { kind: 'free', x: pt.x, y: clamp(Math.round(pt.y + cap * 1.9), 0, h) } };
+  return { strokes, text: makeText('f', text, cap, strokes), next: { kind: 'free', x: pt.x, y: clamp(Math.round(pt.y + cap * 1.9), 0, h) } };
+}
+
+// ───────────────────────── Abschnittsnamen (Strophe, Refrain …) ─────────────────────────
+
+export const SECTION_CAP = 30;
+
+/** Zeile für einen Abschnittsnamen zur angetippten Stelle: System (tab) bzw. Kästchenreihe (chord), sonst -1. */
+export function sectionRowAt(page, uy) {
+  if (page.paper === 'tab') {
+    const L = tabLayout(page.orient, page.size);
+    const i = L.staves.findIndex((top) => uy <= top + L.staffH + 20);   // der Platz über einem System gehört zu ihm
+    return i < 0 ? L.staves.length - 1 : i;
+  }
+  if (page.paper === 'chord') {
+    const L = chordLayout(page.orient, page.size);
+    return clamp(Math.floor((uy - CHORD.top) / CHORD.cellH), 0, L.rows - 1);
+  }
+  return -1;
+}
+
+/** Grundlinie links für den Abschnittsnamen einer Zeile {x, y, cap}: über den Akkordnamen, unter dem System davor. */
+export function sectionPoint(page, row) {
+  if (page.paper === 'tab') {
+    const L = tabLayout(page.orient, page.size);
+    return L.staves[row] === undefined ? null : { x: L.x1, y: L.staves[row] - 115, cap: SECTION_CAP };
+  }
+  if (page.paper === 'chord') {
+    const L = chordLayout(page.orient, page.size);
+    return row >= 0 && row < L.rows ? { x: CHORD.side + 30, y: CHORD.top + row * CHORD.cellH + 38, cap: 30 } : null;
+  }
+  return null;
+}
+
+/** Abschnittsname in seiner Zeile (schrumpft, wenn er nicht auf die Seite passt): {strokes, text, next} oder null. */
+export function placeSection(page, row, text, { color = 0 } = {}) {
+  const p = sectionPoint(page, row);
+  if (!p) return null;
+  const { w } = dimsOf(page);
+  const cap = Math.min(p.cap, (p.cap * (w - p.x - 60)) / Math.max(1, textWidth(text, p.cap)));
+  const strokes = textStrokes(text, p.x, p.y, cap, color, { p: 170 });
+  return { strokes, text: makeText('s', text, cap, strokes), next: { kind: 'section', row } };
+}
+
+/** „Capo 2“ rechts in der Titelzeile (tab, chord), sonst null. */
+export function placeCapo(page, text, { color = 0 } = {}) {
+  const z = titleZone(page);
+  if (!z) return null;
+  const cap = SECTION_CAP;
+  const strokes = textStrokes(text, Math.round(z.x1 - textWidth(text, cap)), z.base, cap, color, { p: 170 });
+  return { strokes, text: makeText('f', text, cap, strokes) };
+}
+
+/** Fertiger Text beliebiger Art an einer Grundlinie (zum Ändern und Verschieben): {strokes, text}. */
+export function textAtPoint(kind, text, x, y, cap, color) {
+  const strokes = textStrokes(text, x, y, cap, color, { p: 170 });
+  return { strokes, text: makeText(kind, text, cap, strokes) };
 }
 
 /** Punkt (x, y) eines Cursors in Seiteneinheiten. */
@@ -327,6 +393,10 @@ export function cursorPoint(page, c) {
     const L = tabLayout(page.orient, page.size);
     const x = L.x1 + c.col * L.step;
     return c.kind === 'tab' ? { x, y: L.staves[c.staff] + c.string * L.string } : { x, y: L.staves[c.staff] - 45 };
+  }
+  if (c.kind === 'section') {   // das System selbst, damit ein Reiterwechsel in derselben Zeile bleibt
+    const p = sectionPoint(page, c.row) || { x: 0, y: 0 };
+    return page.paper === 'tab' ? { x: p.x + TAB.step, y: p.y + 115 } : { x: p.x, y: p.y };
   }
   if (c.kind === 'cell') {
     const cell = chordLayout(page.orient, page.size).cells[c.index];
@@ -353,17 +423,35 @@ export function titleZone(page) {
   return null;
 }
 
-/** Striche eines Titels, mittig auf der Titelzeile (Schrift wird kleiner, wenn der Text zu lang ist). */
-export function titleStrokes(page, text, color = 0) {
+/**
+ * Titel mittig auf der Titelzeile (Schrift wird kleiner, wenn der Text zu lang ist): {strokes, text} oder null.
+ * boxes = Rechtecke anderer Texte der Seite; was davon in der Titelzeile steht (Abschnitt links, Capo rechts), bleibt frei.
+ */
+export function placeTitle(page, text, { color = 0, boxes = [] } = {}) {
   const z = titleZone(page);
-  if (!z || !String(text).trim()) return [];
   const t = String(text).trim();
-  const cap = Math.max(24, Math.min(z.cap, (z.cap * (z.x1 - z.x)) / Math.max(1, textWidth(t, z.cap))));
-  const x = Math.round((z.x + z.x1 - textWidth(t, cap)) / 2);   // mittig über der Seite
-  return textStrokes(t, x, z.base, cap, color, { p: 170 });
+  if (!z || !t) return null;
+  const mid = (z.x + z.x1) / 2;
+  let a = z.x, b = z.x1;
+  for (const [x0, y0, x1, y1] of boxes) {
+    if (y1 < z.base - z.cap || y0 > z.base + 12) continue;
+    if ((x0 + x1) / 2 < mid) a = Math.max(a, x1 + 40); else b = Math.min(b, x0 - 40);
+  }
+  if (b - a < 300) { a = z.x; b = z.x1; }   // kein sinnvoller Platz: wie ohne Nachbarn
+  const cap = Math.max(24, Math.min(z.cap, (z.cap * (b - a)) / Math.max(1, textWidth(t, z.cap))));
+  const w = textWidth(t, cap);
+  const x = Math.round(clamp((z.x + z.x1 - w) / 2, a, Math.max(a, b - w)));   // mittig, sonst so nah wie möglich
+  const strokes = textStrokes(t, x, z.base, cap, color, { p: 170 });
+  return { strokes, text: makeText('t', t, cap, strokes) };
 }
 
-/** Liegt ein Strich ganz auf der Titelzeile? (wird beim Ändern des Titels ersetzt) */
+/** Nur die Striche eines Titels (ohne Nachbartexte). */
+export function titleStrokes(page, text, color = 0) {
+  const r = placeTitle(page, text, { color });
+  return r ? r.strokes : [];
+}
+
+/** Liegt ein Strich ganz auf der Titelzeile? (alte Blätter ohne Texteintrag) */
 export function inTitleZone(page, stroke) {
   const z = titleZone(page);
   if (!z) return false;
@@ -430,27 +518,51 @@ function segments(poly, out) {
 }
 
 /**
- * Lücke einfügen: im Tab-System des Cursors rückt alles ab der Cursorspalte eine Spalte nach rechts. Was dabei über die
- * letzte Spalte hinausgeht, wandert an den Anfang des nächsten Systems, dessen Inhalt dafür ebenfalls eine Spalte rückt
- * (fortlaufend, bis nichts mehr überläuft). strokes = alle Striche der Seite.
- * Rückgabe {ids: Set der verschobenen Strich-IDs, add: verschobene Kopien, spill: was aus dem letzten System überläuft –
- * schon auf System 1, Spalte 1 umgerechnet, für die nächste Seite (dort mit gapShift(…, {staff 0, col 1}) Platz machen)}
- * oder null (kein Tab-Cursor).
+ * Striche fürs Verschieben von Spalten einordnen: [{s, staff, col}]. Ein Akkordname (Texteintrag 'c') über einem System
+ * zählt als Ganzes zu der Spalte, über der er beginnt; Abschnittsnamen, Titel und freier Text bleiben stehen (staff -1).
  */
-export function gapShift(page, c, strokes) {
-  if (!c || c.kind !== 'tab' || page.paper !== 'tab') return null;
-  const L = tabLayout(page.orient, page.size);
-  const info = strokes.map((s) => {
+function columnsOf(L, strokes, texts) {
+  const unit = new Map();
+  for (const t of texts || []) {
+    const staff = t.kind === 'c' ? L.staves.findIndex((top) => t.y >= top - 100 && t.y <= top + L.staffH + 20) : -1;
+    for (const id of t.ids) unit.set(id, { staff, col: clamp(Math.round((t.x + 10 - L.x1) / L.step), 1, L.cols) });
+  }
+  return strokes.map((s) => {
+    if (unit.has(s.id)) return { s, ...unit.get(s.id) };
     const b = bbox(s);
     const cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2;
-    const staff = L.staves.findIndex((t) => cy >= t - L.string && cy <= t + L.staffH + L.string);
+    // knapp um das System: loser Text darüber oder darunter wird nicht zerrissen
+    const staff = L.staves.findIndex((t) => cy >= t - 20 && cy <= t + L.staffH + 20);
     return { s, staff, col: Math.round((cx - L.x1) / L.step) };
   });
-  const move = (s, dx, dy) => {
-    const pts = Int32Array.from(s.pts);
-    for (let i = 0; i < pts.length; i += 3) { pts[i] += dx; pts[i + 1] += dy; }
-    return { id: s.id, type: s.type, color: s.color, width: s.width, pts };
-  };
+}
+
+function shifted(s, dx, dy) {
+  const pts = Int32Array.from(s.pts);
+  for (let i = 0; i < pts.length; i += 3) { pts[i] += dx; pts[i + 1] += dy; }
+  const c = { id: s.id, type: s.type, color: s.color, width: s.width, pts };
+  if (s.layer) c.layer = s.layer;
+  return c;
+}
+
+/** Texteinträge, deren Striche alle in `strokes` sind (wandern mit auf die Nachbarseite). */
+function textsWithin(texts, strokes) {
+  const have = new Set(strokes.map((s) => s.id));
+  return (texts || []).filter((t) => t.entry.n.every((id) => have.has(id))).map((t) => t.entry);
+}
+
+/**
+ * Lücke einfügen: im Tab-System des Cursors rückt alles ab der Cursorspalte eine Spalte nach rechts. Was dabei über die
+ * letzte Spalte hinausgeht, wandert an den Anfang des nächsten Systems, dessen Inhalt dafür ebenfalls eine Spalte rückt
+ * (fortlaufend, bis nichts mehr überläuft). strokes = alle Striche der Seite, texts = ihre Texte (texts.js liveTexts).
+ * Rückgabe {ids: Set der verschobenen Strich-IDs, add: verschobene Kopien, spill: was aus dem letzten System überläuft –
+ * schon auf System 1, Spalte 1 umgerechnet, für die nächste Seite (dort mit gapShift(…, {staff 0, col 1}) Platz machen),
+ * spillTexts: Texteinträge dazu} oder null (kein Tab-Cursor).
+ */
+export function gapShift(page, c, strokes, texts = []) {
+  if (!c || c.kind !== 'tab' || page.paper !== 'tab') return null;
+  const L = tabLayout(page.orient, page.size);
+  const info = columnsOf(L, strokes, texts);
   const ids = new Set(), add = [], spill = [];
   let staff = c.staff, from = c.col;
   for (;;) {
@@ -458,39 +570,29 @@ export function gapShift(page, c, strokes) {
     for (const it of info) {
       if (it.staff !== staff || it.col < from) continue;
       ids.add(it.s.id);
-      if (it.col + 1 <= L.cols) { add.push(move(it.s, L.step, 0)); continue; }
+      if (it.col + 1 <= L.cols) { add.push(shifted(it.s, L.step, 0)); continue; }
       over = true;
-      if (staff < L.staves.length - 1) add.push(move(it.s, (1 - it.col) * L.step, L.staves[staff + 1] - L.staves[staff]));
-      else spill.push(move(it.s, (1 - it.col) * L.step, L.staves[0] - L.staves[staff]));
+      if (staff < L.staves.length - 1) add.push(shifted(it.s, (1 - it.col) * L.step, L.staves[staff + 1] - L.staves[staff]));
+      else spill.push(shifted(it.s, (1 - it.col) * L.step, L.staves[0] - L.staves[staff]));
     }
     if (!over || staff >= L.staves.length - 1) break;
     staff++; from = 1;
   }
-  return { ids, add, spill };
+  return { ids, add, spill, spillTexts: textsWithin(texts, spill) };
 }
 
 /**
- * Lücke schließen (Gegenstück zu gapShift): die Cursorspalte muss im System leer sein; alles rechts davon rückt eine
- * Spalte nach links. War das System bis zur letzten Spalte voll, rückt Spalte 1 des nächsten Systems in die letzte Spalte
- * nach (und dessen Rest nach links) – fortlaufend wie beim Einfügen.
+ * Lücke schließen (Gegenstück zu gapShift): die Cursorspalte muss im System leer sein (auch kein Akkordname darüber);
+ * alles rechts davon rückt eine Spalte nach links. War das System bis zur letzten Spalte voll, rückt Spalte 1 des nächsten
+ * Systems in die letzte Spalte nach (und dessen Rest nach links) – fortlaufend wie beim Einfügen.
  * continued: true = Fortsetzung von der Seite davor (System 1, Spalte 1 wandert dorthin: up, umgerechnet aufs letzte System).
- * Rückgabe {ids, add, up, full (letztes System war voll → auf der nächsten Seite weitermachen)} | {err} | null.
+ * Rückgabe {ids, add, up, upTexts, full (letztes System war voll → auf der nächsten Seite weitermachen)} | {err} | null.
  */
-export function gapClose(page, c, strokes, { continued = false } = {}) {
+export function gapClose(page, c, strokes, { continued = false, texts = [] } = {}) {
   if (page.paper !== 'tab' || (!continued && (!c || c.kind !== 'tab'))) return null;
   const L = tabLayout(page.orient, page.size);
   const last = L.staves.length - 1;
-  const info = strokes.map((s) => {
-    const b = bbox(s);
-    const cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2;
-    const staff = L.staves.findIndex((t) => cy >= t - L.string && cy <= t + L.staffH + L.string);
-    return { s, staff, col: Math.round((cx - L.x1) / L.step) };
-  });
-  const move = (s, dx, dy) => {
-    const pts = Int32Array.from(s.pts);
-    for (let i = 0; i < pts.length; i += 3) { pts[i] += dx; pts[i + 1] += dy; }
-    return { id: s.id, type: s.type, color: s.color, width: s.width, pts };
-  };
+  const info = columnsOf(L, strokes, texts);
   let staff = continued ? 0 : c.staff, from = continued ? 1 : c.col;
   if (!continued && info.some((it) => it.staff === staff && it.col === from)) return { err: 'notEmpty' };
   const ids = new Set(), add = [], up = [];
@@ -500,12 +602,13 @@ export function gapClose(page, c, strokes, { continued = false } = {}) {
     for (const it of info) {
       if (it.staff !== staff || it.col < from) continue;
       ids.add(it.s.id);
-      if (it.col > from || first) add.push(move(it.s, -L.step, 0));
-      else if (staff > 0) add.push(move(it.s, (L.cols - it.col) * L.step, L.staves[staff - 1] - L.staves[staff]));
-      else up.push(move(it.s, (L.cols - it.col) * L.step, L.staves[last] - L.staves[0]));
+      if (it.col > from || first) add.push(shifted(it.s, -L.step, 0));
+      else if (staff > 0) add.push(shifted(it.s, (L.cols - it.col) * L.step, L.staves[staff - 1] - L.staves[staff]));
+      else up.push(shifted(it.s, (L.cols - it.col) * L.step, L.staves[last] - L.staves[0]));
     }
     if (!full || staff >= last) break;
     staff++; from = 1;
   }
-  return { ids, add, up, full: full && staff === last };
+  return { ids, add, up, upTexts: textsWithin(texts, up), full: full && staff === last };
 }
+

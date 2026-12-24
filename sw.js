@@ -35,6 +35,7 @@ const SHELL = [
   'js/ink/shapes.js',
   'js/ink/leitner.js',
   'js/ink/layers.js',
+  'js/ink/texts.js',
   'js/ink/glyphs.js',
   'js/ink/guitar.js',
   'js/ink/tab-import.js',
