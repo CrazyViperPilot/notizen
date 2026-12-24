@@ -20,6 +20,7 @@ Ergebnis: **keine offenen kritischen Punkte.** Umgesetzte Maßnahmen und bewusst
 | Admin | Letzter aktiver Admin nicht sperr-/lösch-/herabstufbar; Einsicht in Notizen, Sicherungen und alle Kontoaktionen werden protokolliert; `display_name` wird im `admin_log` um `,` und `=` bereinigt | `admin_test.php` |
 | Wiederherstellung | `admin_restore_*` nur für Admins, mit CSRF und Protokoll; alle Felder laufen durch dieselbe Prüfung wie im Abgleich; geschrieben wird nur ins gewählte Konto, fremde ids bleiben unberührt; die Sicherung enthält keine Passwörter oder Hashes, neue Konten bekommen Einmal-Passwörter | `backup_test.php` |
 | Automatische Sicherung | Liste und Herunterladen nur für Admins, mit Protokoll; Dateiname nur nach festem Muster (kein Pfad); direkt aufgerufen liefert die Datei nichts | `autobackup_test.php` |
+| Sicherung per Mail | Nur Admins, mit Protokoll; Adressen nach festem Muster (keine eingeschleusten Kopfzeilen); Anhang mit AES-256-GCM verschlüsselt, Passwort nie beim Server, Schlüssel nie in einer Antwort | `backupmail_test.php` |
 
 ## Bewusst akzeptiert (Restrisiken)
 - **Admins können alle Notizen lesen** (Anforderung). Die App weist im Konto darauf hin; jeder Zugriff steht im Protokoll.
@@ -31,3 +32,5 @@ Ergebnis: **keine offenen kritischen Punkte.** Umgesetzte Maßnahmen und bewusst
 - **Server-Backups** liegen beim Hoster; zusätzlich gibt es die Gesamtsicherung im Admin-Bereich (die Datei ist nicht verschlüsselt und enthält alle Notizen →
   sicher aufbewahren). Die wöchentlichen Sicherungen in `backups/` sind über das Web nicht lesbar (PHP-Kopf mit 403 und `.htaccess`), aber für
   jeden mit FTP-Zugang. Ein gelöschtes Konto steckt noch bis zu vier Wochen darin.
+  Der Anhang der Sicherungs-Mail ist verschlüsselt. Der Schlüssel dafür liegt in der Datenbank: Er schützt das Postfach, nicht vor jemandem mit
+  Zugriff auf den Server. Gemailte Dateien bleiben im Postfach, bis man sie dort löscht.

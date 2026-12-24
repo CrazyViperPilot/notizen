@@ -220,3 +220,12 @@ Verbindlich: ARCHITEKTUR 7.4, 16.5, 18.5. **Stand: P60–P64 erledigt.** Bewusst
 | P62 | Metronom beim Mitspielen | Claude Code |
 | P63 | Dunkle Oberfläche mit Umschalter, Version im Konto | Claude Code |
 | P64 | Geteilte Notiz als eigene Kopie, Tests, Doku, Release v35 | Claude Code |
+
+---
+
+# Runde 11 (Dez 2026): Sicherung per Mail
+Verbindlich: ARCHITEKTUR 18.6. **Stand: P65 erledigt.**
+
+| Paket | Inhalt | Wer |
+|---|---|---|
+| P65 | „Jetzt sichern und mailen“, wöchentlicher Versand, Anhang mit Passwort verschlüsselt, Tests, Doku, Release v36 | Claude Code |

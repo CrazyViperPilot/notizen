@@ -1,7 +1,8 @@
-// Runde 10: dunkle Oberfläche, Suche in Blatt-Texten, Metronom, geteilte Notiz als Kopie, Version, Sicherung auf dem Server.
+// Runde 10: dunkle Oberfläche, Suche in Blatt-Texten, Metronom, geteilte Notiz als Kopie, Version, Sicherung auf dem Server und per Mail.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile, rm } from 'node:fs/promises';
 import {
   BASE, url, chromium, newDevice, createUser, loginApi, until, gotoHash, waitApp, waitSync, assertNoErrors, MODEL_URL, API_JS_URL, ADMIN_USER, ADMIN_PASS,
 } from './helpers.mjs';
@@ -172,6 +173,53 @@ test('Sicherung auf dem Server entsteht von allein', { timeout: 110000 }, async 
     await row.getByRole('button', { name: /einspielen/ }).click();
     await page.locator('.restore-user').first().waitFor({ timeout: 60000 });
     await shot(page, 'admin-sicherung');
+    assertNoErrors(admin.errors);
+  } finally { await browser.close(); }
+});
+
+// Der PHP-Server der Testinstanz schreibt Mails in diese Datei statt sie zu verschicken (sendmail_path, siehe README).
+const MAIL = process.env.E2E_MAIL || '/tmp/nz-mail.eml';
+
+test('Sicherung per Mail: einrichten, verschicken, Anhang wieder einspielen', { timeout: 110000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    await rm(MAIL, { force: true });
+    const admin = await newDevice(browser);
+    const { page } = admin;
+    await loginApi(page, ADMIN_USER, ADMIN_PASS);
+    await page.goto(url('admin.html'));
+    const now = page.getByRole('button', { name: 'Jetzt sichern und mailen' });
+    await until(() => now.isEnabled().catch(() => false), { what: 'keine Sicherung läuft', timeout: 60000 });
+    await now.click();
+    const dlg = page.getByRole('dialog');
+    await dlg.getByLabel('Empfänger').fill('familie@example.org');
+    await dlg.getByLabel('Absender').fill('notizen@example.org');
+    await dlg.getByLabel(/^Sicherungs-Passwort/).fill('mein Sicherungspasswort');
+    await dlg.getByLabel('Passwort wiederholen').fill('anders');
+    await dlg.getByRole('button', { name: 'Speichern' }).click();
+    await dlg.getByText('verschieden').waitFor();
+    await shot(page, 'mail-dialog');
+    await dlg.getByLabel('Passwort wiederholen').fill('mein Sicherungspasswort');
+    await dlg.getByRole('button', { name: 'Speichern' }).click();
+    await page.locator('.mail-state', { hasText: /An familie@example\.org.*Zuletzt .* verschickt \(/ }).waitFor({ timeout: 60000 });
+    await shot(page, 'mail-admin');
+
+    const mail = await readFile(MAIL, 'latin1');
+    assert.match(mail, /^To: familie@example\.org/m);
+    const file = /filename="([^"]+)"\r?\n\r?\n([A-Za-z0-9+/=\r\n]+)\r?\n--/.exec(mail);
+    assert.match(file[1], /^notizen-sicherung-\d{4}-\d\d-\d\d\.verschluesselt$/);
+    await page.locator('.backup-file').setInputFiles({ name: file[1], mimeType: 'application/octet-stream', buffer: Buffer.from(file[2], 'base64') });
+    await dlg.getByLabel('Sicherungs-Passwort').fill('falsch');
+    await dlg.getByRole('button', { name: 'Öffnen' }).click();
+    await dlg.getByText('Das Passwort stimmt nicht').waitFor();
+    await dlg.getByLabel('Sicherungs-Passwort').fill('mein Sicherungspasswort');
+    await dlg.getByRole('button', { name: 'Öffnen' }).click();
+    await page.locator('.restore-user').first().waitFor();
+    await dlg.getByRole('button', { name: 'Abbrechen' }).click();
+
+    await page.getByRole('button', { name: 'Mailversand ändern' }).click();
+    await dlg.getByRole('button', { name: 'Abschalten' }).click();
+    await page.getByText('Noch nicht eingerichtet').waitFor();
     assertNoErrors(admin.errors);
   } finally { await browser.close(); }
 });

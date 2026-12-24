@@ -53,7 +53,7 @@ if (is_array($payload) && array_key_exists('__raw', $payload)) {
 }
 
 // Weekly backup: works a little after the answer to a sync request (backend/autobackup.php).
-if ($status === 200 && in_array(param('r'), ['sync_pull', 'admin_auto_backups'], true)) {
+if ($status === 200 && in_array(param('r'), ['sync_pull', 'admin_auto_backups', 'admin_backup_mail_now'], true)) {
     try {
         if (auto_backup_due()) {
             ignore_user_abort(true);

@@ -4,7 +4,8 @@ if (!defined('NZ_ENTRY')) { http_response_code(403); exit; }
 //
 // Ohne Cronjob: api.php ruft nach der Antwort auf sync_pull auto_backup_tick() auf. Ist eine Sicherung fällig, entsteht sie in
 // kurzen Schritten (NZ_AUTO_STEP_MS), verteilt auf viele Anfragen. Zwischenstand: settings.auto_backup =
-//   {next: ms, error: string|null, job: null | {file, size, tries, users: [id], ui, phase, last, n}}
+//   {next: ms, error: string|null, job: null | {file, size, tries, users: [id], ui, phase, last, n},
+//    now: gleich beginnen, mail_now: danach verschicken, mail: null | {name, tries} (backupmail.php)}
 //
 // Inhalt ist genau die Datei, die auch der Admin-Bereich herunterlädt (js/export/backup-format.js, notizen-admin-backup 2).
 // Auf der Platte: eine PHP-Datei, die nichts verrät (Kopf endet mit __halt_compiler), dahinter Stücke [Länge (4 Byte)][zlib].
@@ -28,7 +29,7 @@ function auto_backup_dir()
 function auto_backup_state()
 {
     $s = json_decode((string)val("SELECT v FROM {settings} WHERE k = 'auto_backup'"), true);
-    return (is_array($s) ? $s : []) + ['next' => 0, 'error' => null, 'job' => null];
+    return (is_array($s) ? $s : []) + ['next' => 0, 'error' => null, 'job' => null, 'now' => false, 'mail_now' => false, 'mail' => null];
 }
 
 function auto_backup_save(array $s)
@@ -48,38 +49,57 @@ function auto_backup_list()
     return $out;
 }
 
-/** Fällig: eine läuft, die Woche ist um, oder es liegt gar keine da (neuer Webspace, Ordner gelöscht). */
+/** Eine Sicherung ist fällig: sie läuft, ist bestellt, die Woche ist um, oder es liegt gar keine da (neuer Webspace, Ordner gelöscht). */
+function auto_backup_wanted(array $s)
+{
+    return $s['job'] !== null || $s['now'] || now_ms() >= $s['next'] || ($s['error'] === null && !auto_backup_list());
+}
+
+/** Gibt es etwas zu tun, sichern oder verschicken? */
 function auto_backup_due()
 {
     $s = auto_backup_state();
-    return $s['job'] !== null || now_ms() >= $s['next'] || ($s['error'] === null && !auto_backup_list());
+    return $s['mail'] !== null || auto_backup_wanted($s);
+}
+
+/** $fn allein ausführen, höchstens $wait Sekunden auf eine andere Anfrage warten. */
+function auto_backup_locked($wait, callable $fn)
+{
+    $lock = 'nz_auto_' . md5(cfg('db')['name'] . '|' . cfg('db')['prefix']);
+    if ((int)val('SELECT GET_LOCK(?, ?)', [$lock, $wait]) !== 1) fail(409, 'busy', 'Es läuft gerade eine Sicherung. Bitte gleich noch einmal versuchen.');
+    try { return $fn(); } finally { val('SELECT RELEASE_LOCK(?)', [$lock]); }
 }
 
 /** Ein Arbeitsschritt. Mehrere Anfragen gleichzeitig: nur eine arbeitet. → true, wenn etwas getan wurde. */
 function auto_backup_tick($ms = NZ_AUTO_STEP_MS)
 {
-    $lock = substr('nz_auto_' . md5(cfg('db')['name'] . '|' . cfg('db')['prefix']), 0, 60);
-    if ((int)val('SELECT GET_LOCK(?, 0)', [$lock]) !== 1) return false;
     try {
-        if (!auto_backup_due()) return false;
-        $s = auto_backup_state();
-        try {
-            $s = auto_backup_step($s, $ms);
-        } catch (Throwable $e) {
-            error_log('notizen auto_backup: ' . $e->getMessage());
-            $s = auto_backup_give_up($s, $e instanceof HttpError ? $e->getMessage() : 'Unerwarteter Fehler, siehe Fehlerprotokoll des Servers.');
-        }
-        auto_backup_save($s);
-        return true;
-    } finally {
-        val('SELECT RELEASE_LOCK(?)', [$lock]);
+        return auto_backup_locked(0, function () use ($ms) {
+            if (!auto_backup_due()) return false;
+            $s = auto_backup_state();
+            if ($s['mail'] !== null) {
+                $s = backup_mail_step($s);
+            } else {
+                try {
+                    $s = auto_backup_step($s, $ms);
+                } catch (Throwable $e) {
+                    error_log('notizen auto_backup: ' . $e->getMessage());
+                    $s = auto_backup_give_up($s, $e instanceof HttpError ? $e->getMessage() : 'Unerwarteter Fehler, siehe Fehlerprotokoll des Servers.');
+                }
+            }
+            auto_backup_save($s);
+            return true;
+        });
+    } catch (HttpError $e) {
+        if ($e->errCode === 'busy') return false;
+        throw $e;
     }
 }
 
 function auto_backup_give_up(array $s, $message)
 {
     if ($s['job']) @unlink(auto_backup_dir() . '/' . $s['job']['file']);
-    return ['next' => now_ms() + NZ_AUTO_RETRY_MS, 'error' => $message, 'job' => null];
+    return ['next' => now_ms() + NZ_AUTO_RETRY_MS, 'error' => $message, 'job' => null, 'now' => false, 'mail_now' => false] + $s;
 }
 
 function auto_backup_step(array $s, $ms)
@@ -97,7 +117,8 @@ function auto_backup_step(array $s, $ms)
     }
     // Vor der Arbeit vermerken: bricht PHP hart ab, zählt der Versuch trotzdem
     $job['tries']++;
-    auto_backup_save(['next' => $s['next'], 'error' => $s['error'], 'job' => $job]);
+    $s = ['job' => $job, 'now' => false] + $s;
+    auto_backup_save($s);
 
     $path = $dir . '/' . $job['file'];
     $fh = @fopen($path, 'r+b');
@@ -126,13 +147,19 @@ function auto_backup_step(array $s, $ms)
         fclose($fh);
     }
     $job['tries'] = 0;
-    if ($job['phase'] !== 'done') return ['next' => $s['next'], 'error' => $s['error'], 'job' => $job];
+    if ($job['phase'] !== 'done') return ['job' => $job] + $s;
 
-    if (!rename($path, $dir . '/sicherung-' . gmdate('Ymd-His', intdiv(now_ms(), 1000)) . '-' . bin2hex(random_bytes(8)) . '.php')) {
+    $day = gmdate('Ymd', intdiv(now_ms(), 1000));
+    $name = 'sicherung-' . gmdate('Ymd-His', intdiv(now_ms(), 1000)) . '-' . bin2hex(random_bytes(8)) . '.php';
+    if (!rename($path, $dir . '/' . $name)) {
         fail(500, 'backup_dir', 'Die fertige Sicherung lässt sich nicht umbenennen.');
     }
+    // Je Tag zählt nur die neueste, sonst verdrängt mehrfaches „Jetzt sichern“ die älteren Stände
+    foreach (auto_backup_list() as $old) if ($old['name'] !== $name && strpos($old['name'], 'sicherung-' . $day) === 0) @unlink($dir . '/' . $old['name']);
     foreach (array_slice(auto_backup_list(), NZ_AUTO_KEEP) as $old) @unlink($dir . '/' . $old['name']);
-    return ['next' => now_ms() + NZ_AUTO_EVERY_MS, 'error' => null, 'job' => null];
+    $m = backup_mail_cfg();
+    $mail = $m !== null && ($s['mail_now'] || $m['weekly']) ? ['name' => $name, 'tries' => 0] : null;
+    return ['next' => now_ms() + NZ_AUTO_EVERY_MS, 'error' => null, 'job' => null, 'mail_now' => false, 'mail' => $mail] + $s;
 }
 
 function auto_json($v)
@@ -219,7 +246,9 @@ function auto_backup_read($path, callable $write)
 function route_admin_auto_backups($admin)
 {
     $s = auto_backup_state();
-    return ['backups' => auto_backup_list(), 'running' => auto_backup_due(), 'next' => $s['next'], 'error' => $s['error']];
+    $host = preg_replace('/^www\.|:\d+$/', '', strtolower(header_in('Host')));
+    return ['backups' => auto_backup_list(), 'running' => auto_backup_wanted($s), 'next' => $s['next'], 'error' => $s['error'],
+        'mail' => backup_mail_public(), 'mailing' => $s['mail'] !== null, 'mail_from' => preg_match('/^[a-z0-9-]+(\.[a-z0-9-]+)+$/D', $host) ? 'notizen@' . $host : ''];
 }
 
 function route_admin_auto_backup_file($admin)

@@ -9,6 +9,10 @@
 //   {format, version, exported_at, users: [{user, backup: <notizen-backup>, shares, corrections}], errors}
 //   user ohne Passwort. version 1 ohne quota_bytes, shares, corrections und Papierkorb.
 
+//
+// Verschlüsselt (Mailversand, backend/backupmail.php): "NOTIZENC" 0x01 iter(4) salt(16) iv(12) | AES-256-GCM(gzip) samt tag,
+//   die ersten 41 Bytes sind Zusatzdaten. Schlüssel = PBKDF2-SHA-256(Passwort als NFC, salt, iter).
+
 export const USER_FORMAT = 'notizen-backup';
 export const ADMIN_FORMAT = 'notizen-admin-backup';
 const USER_VERSION = 3;
@@ -72,9 +76,41 @@ export async function pack(parts) {
   }
 }
 
+const ENC_HEAD = 41;
+const ENC_ITER = 600000;
+const isEnc = (b) => b.length > ENC_HEAD && String.fromCharCode(...b.subarray(0, 8)) === 'NOTIZENC';
+const hex = (b) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+
+async function deriveBits(password, salt, iterations) {
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(password.normalize('NFC')), 'PBKDF2', false, ['deriveBits']);
+  return new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations }, base, 256));
+}
+
+/** Neuer Schlüssel für den Mailversand → {key, salt, iter}; das Passwort selbst bleibt auf dem Gerät. */
+export async function makeKey(password) {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  return { key: hex(await deriveBits(password, salt, ENC_ITER)), salt: hex(salt), iter: ENC_ITER };
+}
+
+export async function isEncrypted(file) {
+  return isEnc(new Uint8Array(await file.slice(0, ENC_HEAD + 1).arrayBuffer()));
+}
+
+/** Verschlüsselte Sicherung öffnen → Blob (gzip). Falsches Passwort oder beschädigt: Fehler. */
+export async function decryptBackup(file, password) {
+  const b = new Uint8Array(await file.arrayBuffer());
+  const iter = new DataView(b.buffer).getUint32(9);
+  if (!isEnc(b) || b[8] !== 1 || iter > 5000000) throw new Error('Diese Datei stammt aus einer neueren App-Version oder ist beschädigt.');
+  const key = await crypto.subtle.importKey('raw', await deriveBits(password, b.subarray(13, 29), iter), 'AES-GCM', false, ['decrypt']);
+  try {
+    return new Blob([await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.subarray(29, ENC_HEAD), additionalData: b.subarray(0, ENC_HEAD) }, key, b.subarray(ENC_HEAD))]);
+  } catch { throw new Error('Das Passwort stimmt nicht, oder die Datei ist beschädigt.'); }
+}
+
 async function readJson(file) {
   let bytes;
   try { bytes = new Uint8Array(await file.arrayBuffer()); } catch { throw new Error('Die Datei konnte nicht gelesen werden.'); }
+  if (isEnc(bytes)) throw new Error('Das ist eine verschlüsselte Gesamtsicherung. Sie wird im Admin-Bereich eingespielt.');
   if (bytes[0] === 0x1f && bytes[1] === 0x8b) {
     if (typeof DecompressionStream !== 'function') throw new Error('Dieses Gerät kann die komprimierte Backup-Datei nicht öffnen.');
     try {

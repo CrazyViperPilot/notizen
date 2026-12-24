@@ -1,4 +1,4 @@
-# Notizen – PRD (Stand: v35, Dezember 2026)
+# Notizen – PRD (Stand: v36, Dezember 2026)
 
 Minimale Handschrift-Notiz-App für das iPad mit Apple Pencil, als Web-App (PWA) mit PHP/MySQL-Backend,
 Benutzerverwaltung und Admin-Bereich. Eigenes Repo `CrazyViperPilot/notizen`; ausgeliefert unter `phpexpert.de/notizen/`
@@ -207,6 +207,8 @@ Das erste Admin-Konto kommt aus GitHub-Secrets (Abschnitt 9). Weitere Admins kan
   mehr als 30 Tage zurück, erinnert der Admin-Bereich daran.
 - **Automatisch**: Der Server sichert einmal pro Woche von allein alle Konten und behält die letzten vier Stände. Im Admin-Bereich lassen sie
   sich herunterladen und einspielen, Fehler stehen dort. Sie liegen beim selben Hoster und ersetzen keine Kopie an einem anderen Ort.
+- **Per Mail**: „Jetzt sichern und mailen“ im Admin-Bereich, auf Wunsch auch jede wöchentliche Sicherung. Der Anhang ist mit einem eigenen
+  Sicherungs-Passwort verschlüsselt, das nur der Admin kennt; beim Einspielen wird es abgefragt. Ab etwa 15 MB kommt statt des Anhangs ein Hinweis.
 - Wird die Datenbank beim Hoster zurückgespielt, laden die Geräte beim nächsten Abgleich hoch, was dem Server fehlt.
 
 ## 9. Betrieb

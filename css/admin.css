@@ -140,3 +140,4 @@ a.btn { text-decoration: none; }
 .auto-title { margin: 14px 0 4px; font-size: 15px; }
 .auto-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 4px 0; }
 .auto-name { flex: 1 1 200px; font-variant-numeric: tabular-nums; }
+.mail-state { margin: 0 0 8px; overflow-wrap: anywhere; }

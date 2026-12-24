@@ -56,6 +56,7 @@ iPad (Safari / Home-Bildschirm-App)                       phpexpert.de/notizen/ 
     admin.php           Admin-Routen
     backup.php          Gesamtsicherung und Wiederherstellung (18.1)
     autobackup.php      wöchentliche Sicherung auf dem Server (18.5)
+    backupmail.php      Sicherung verschlüsselt per Mail (18.6)
     util.php            Zeit, UUID-Prüfung, Admin-Protokoll
   migrations/001_init.sql … 007_guitar_papers.sql
   backups/              nur auf dem Server: automatische Sicherungen (18.5), nie im Repo
@@ -190,7 +191,9 @@ Ist `must_change_pw` gesetzt, sind nur `me`, `password` und `logout` erlaubt (40
 | `admin_tree` | GET | admin | `user` → `{folders, notes}` (alle, nicht gelöschte; ohne `strokes`) + Protokolleintrag `view_tree` |
 | `admin_pages` | GET | admin | `user`, `note` → `{note, pages}` + Protokolleintrag `view_note` |
 | `admin_log` | GET | admin | `before?` (id), `limit` → `{entries}` |
-| `admin_auto_backups` | GET | admin | → `{backups:[{name, at, bytes}], running, next, error}` (18.5) |
+| `admin_auto_backups` | GET | admin | → `{backups:[{name, at, bytes}], running, next, error, mail: null \| {to, from, weekly, last, error}, mailing, mail_from}` (18.5, 18.6) |
+| `admin_backup_mail` | POST | admin | `{to, from, weekly, key?, salt?, iter?}` oder `{remove: true}` → `{mail}` (18.6) |
+| `admin_backup_mail_now` | POST | admin | neue Sicherung bestellen und danach verschicken |
 | `admin_auto_backup_file` | GET | admin | `name` → JSON-Text der Sicherung als Datenstrom + Protokolleintrag `backup` |
 | `admin_backup_*`, `admin_restore_*`, `admin_renew_epoch` | GET/POST | admin | Sichern und Einspielen (18.1), Kennung erneuern (18.2) |
 
@@ -804,5 +807,16 @@ an seine alte Stelle (`pos` bleibt). Leere Blätter erscheinen nicht.
 - **Fehler:** Bricht derselbe Schritt fünfmal ab oder lässt sich nichts schreiben, endet der Lauf, der Admin-Bereich zeigt den Grund, und am
   nächsten Tag beginnt ein neuer. Vorhandene Sicherungen bleiben. Der 30-Tage-Hinweis (18.1) gilt weiter, bis eine Datei heruntergeladen ist.
 
-**Tests:** `test/php/autobackup_test.php`, `test/php/backup_test.php`, `test/js/backup-format.test.mjs`, `test/js/sync.test.mjs`, `test/js/update.test.mjs`,
+### 18.6 Sicherung per Mail (`backend/backupmail.php`)
+- Wird eine Sicherung aus 18.5 fertig, merkt sich `settings.auto_backup.mail` den Dateinamen; der nächste Arbeitsschritt verschickt sie mit PHP
+  `mail()`. Ausgelöst durch „Jetzt sichern und mailen“ (`now`, `mail_now`) oder wöchentlich (`weekly`). Je Tag bleibt nur der neueste Stand.
+- **Schlüssel:** Der Browser leitet ihn aus dem Passwort ab (`makeKey`, PBKDF2-SHA-256, 600 000 Runden) und schickt nur Schlüssel, Salt und Runden;
+  sie stehen in `settings.backup_mail`. Der Schlüssel verlässt den Server nicht, `admin_auto_backups` nennt ihn nicht.
+- **Anhang:** `NOTIZENC`, Version 1, Runden (4), Salt (16), IV (12), dann AES-256-GCM über das gzip samt Prüfwert; der Kopf (41 Bytes) ist mit
+  gesichert. „Gesamtsicherung einspielen“ erkennt die Datei und fragt nach dem Passwort (`decryptBackup`).
+- **Grenze:** 15 MB oder ein Achtel von `memory_limit`; darüber geht nur ein Hinweis raus. Fehler stehen im Admin-Bereich, es gibt keinen
+  automatischen zweiten Versand (höchstens zwei Versuche, wenn PHP hart abbricht). „Verschickt“ heißt: vom Mailserver des Hosters angenommen.
+- Der 30-Tage-Hinweis (18.1) bleibt an das Herunterladen gebunden, weil der Server nicht weiß, ob eine Mail ankam.
+
+**Tests:** `test/php/backupmail_test.php`, `test/php/autobackup_test.php`, `test/php/backup_test.php`, `test/js/backup-format.test.mjs`, `test/js/sync.test.mjs`, `test/js/update.test.mjs`,
 E2E `backup.e2e.mjs`, `safety.e2e.mjs`.

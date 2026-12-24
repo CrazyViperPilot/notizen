@@ -5,7 +5,7 @@ import { api, ApiError } from '../api.js';
 import { h, toast, dialog, confirmDialog, relTime, formatBytes } from '../ui/dom.js';
 import { blobToBase64 } from '../sync.js';
 import { saveFile } from '../export/save.js';
-import { adminBackupParts, foldersTopDown, pack, readAdminBackup, userBackup } from '../export/backup-format.js';
+import { adminBackupParts, decryptBackup, foldersTopDown, isEncrypted, makeKey, pack, readAdminBackup, userBackup } from '../export/backup-format.js';
 
 const MB = 1048576;
 const CHUNK_BYTES = 3 * MB;
@@ -307,7 +307,27 @@ export function createBackup({ displayName, msg, showErr, showOnce, reload }) {
     return parts.join(', ');
   }
 
-  async function runRestore(file) {
+  /** Verschlüsselte Datei aus einer Mail: Passwort erfragen. → lesbare Datei oder null (abgebrochen). */
+  async function unlock(file) {
+    if (!(await isEncrypted(file))) return file;
+    const pw = pwInput('current-password');
+    const err = h('div', { className: 'error-text', role: 'alert' });
+    let out = null;
+    await dialog({
+      title: 'Verschlüsselte Sicherung',
+      body: h('div', {}, field('Sicherungs-Passwort', pw), err),
+      actions: [{ label: 'Abbrechen', value: null }, { label: 'Öffnen', value: 'ok', primary: true }],
+      onAction: async () => {
+        err.textContent = '';
+        try { out = await decryptBackup(file, pw.value); return true; } catch (e) { err.textContent = msg(e); return false; }
+      },
+    });
+    return out;
+  }
+
+  async function runRestore(source) {
+    const file = await unlock(source);
+    if (!file) return;
     const prep = await withProgress('Sicherung wird gelesen', async (job) => {
       const doc = await readAdminBackup(file);
       return { doc, plans: await planAll(doc, job) };
@@ -412,6 +432,60 @@ export function createBackup({ displayName, msg, showErr, showOnce, reload }) {
     if (blob) await runRestore(blob);
   });
 
+  // ───── Per Mail (backend/backupmail.php) ─────
+
+  const pwInput = (autocomplete) => h('input', { className: 'input', type: 'password', autocomplete, maxLength: 200 });
+  const field = (label, input, hint) => h('label', { className: 'field' }, h('span', { text: label }), input, hint ? h('span', { className: 'hint', text: hint }) : null);
+  let mailInfo = null, mailFrom = '';
+
+  /** Einrichten oder ändern. → true, wenn danach verschickt werden kann. */
+  async function setupMail() {
+    const old = mailInfo;
+    const to = h('input', { className: 'input', type: 'email', autocomplete: 'email', maxLength: 200, value: old ? old.to : '' });
+    const from = h('input', { className: 'input', type: 'email', autocomplete: 'off', maxLength: 200, value: old ? old.from : mailFrom });
+    const pw = pwInput('new-password'), pw2 = pwInput('new-password');
+    const weekly = h('input', { type: 'checkbox', checked: old ? old.weekly : true });
+    const err = h('div', { className: 'error-text', role: 'alert' });
+    const r = await dialog({
+      title: 'Sicherung per Mail',
+      body: h('div', {},
+        field('Empfänger', to),
+        field('Absender', from, 'Eine Adresse der eigenen Domain. Manche Hoster verlangen, dass es dafür ein Postfach gibt.'),
+        field(old ? 'Neues Sicherungs-Passwort (leer = unverändert)' : 'Sicherungs-Passwort', pw, 'Mindestens 10 Zeichen. Damit wird der Anhang verschlüsselt. Gut aufheben: Ohne dieses Passwort lässt er sich nicht öffnen, auch nicht vom Server.'),
+        field('Passwort wiederholen', pw2),
+        h('label', { className: 'restore-user' }, weekly, h('span', { text: 'Jede wöchentliche Sicherung mailen' })),
+        err),
+      actions: [{ label: 'Abbrechen', value: null }, ...(old ? [{ label: 'Abschalten', value: 'off', danger: true }] : []), { label: 'Speichern', value: 'ok', primary: true }],
+      onAction: async (v) => {
+        err.textContent = '';
+        try {
+          if (v === 'off') { mailInfo = (await api.post('admin_backup_mail', { remove: true })).mail; return true; }
+          if ((!old || pw.value) && [...pw.value].length < 10) throw new Error('Das Passwort muss mindestens 10 Zeichen haben.');
+          if (pw.value !== pw2.value) throw new Error('Die beiden Passwörter sind verschieden.');
+          const key = pw.value ? await makeKey(pw.value) : {};
+          mailInfo = (await api.post('admin_backup_mail', { to: to.value.trim(), from: from.value.trim(), weekly: weekly.checked, ...key })).mail;
+          return true;
+        } catch (e) { err.textContent = msg(e); return false; }
+      },
+    });
+    showAuto();
+    return r === 'ok';
+  }
+
+  const changeMail = exclusive(setupMail);
+  const mailNow = exclusive(async () => {
+    if (!mailInfo && !(await setupMail())) return;
+    await api.post('admin_backup_mail_now', {});
+    showAuto();
+  });
+
+  function mailText(m) {
+    if (!m) return 'Noch nicht eingerichtet.';
+    const last = !m.last ? 'Noch nichts verschickt.'
+      : `Zuletzt ${relTime(m.last.at)} verschickt${m.last.sent === 'file' ? ` (${formatBytes(m.last.bytes)})` : ', aber nur ein Hinweis: Die Sicherung ist zu groß für eine Mail, bitte hier herunterladen'}.`;
+    return `An ${m.to}, ${m.weekly ? 'jede Woche und auf Knopfdruck' : 'nur auf Knopfdruck'}. ${last}`;
+  }
+
   /** Liste holen; solange eine Sicherung läuft, alle 2 s neu (jede Abfrage bringt sie auch ein Stück weiter). */
   async function showAuto() {
     clearTimeout(autoTimer);
@@ -419,6 +493,8 @@ export function createBackup({ displayName, msg, showErr, showOnce, reload }) {
     let r;
     try { r = await api.get('admin_auto_backups'); } catch (e) { if (el) el.replaceChildren(h('p', { className: 'error-text', text: msg(e) })); return; }
     if (!el || !el.isConnected || el !== autoEl) return;
+    mailInfo = r.mail;
+    mailFrom = r.mail_from;
     const list = arr(r.backups);
     el.replaceChildren(
       r.error ? h('p', { className: 'error-text', text: 'Die letzte automatische Sicherung hat nicht geklappt: ' + r.error }) : '',
@@ -426,8 +502,15 @@ export function createBackup({ displayName, msg, showErr, showOnce, reload }) {
       ...list.map((b) => h('div', { className: 'auto-row' },
         h('span', { className: 'auto-name', text: `${autoDay(b)} · ${formatBytes(b.bytes)}` }),
         h('button', { className: 'btn', type: 'button', text: 'Herunterladen', 'aria-label': `Sicherung vom ${autoDay(b)} herunterladen`, onclick: () => saveAuto(b) }),
-        h('button', { className: 'btn', type: 'button', text: 'Einspielen …', 'aria-label': `Sicherung vom ${autoDay(b)} einspielen`, onclick: () => restoreAuto(b) }))));
-    if (r.running) autoTimer = setTimeout(showAuto, 2000);
+        h('button', { className: 'btn', type: 'button', text: 'Einspielen …', 'aria-label': `Sicherung vom ${autoDay(b)} einspielen`, onclick: () => restoreAuto(b) }))),
+      h('h3', { className: 'auto-title', text: 'Per Mail' }),
+      h('p', { className: 'mail-state', text: mailText(r.mail) }),
+      r.mail && r.mail.error ? h('p', { className: 'error-text', text: 'Der letzte Versand hat nicht geklappt: ' + r.mail.error }) : '',
+      r.mailing ? h('p', { className: 'hint', role: 'status', text: 'Die Mail wird verschickt …' }) : '',
+      h('div', { className: 'backup-actions' },
+        h('button', { className: 'btn', type: 'button', text: 'Jetzt sichern und mailen', disabled: r.running || r.mailing, onclick: () => mailNow() }),
+        h('button', { className: 'btn', type: 'button', text: r.mail ? 'Mailversand ändern …' : 'Mailversand einrichten …', onclick: () => changeMail() })));
+    if (r.running || r.mailing) autoTimer = setTimeout(showAuto, 2000);
   }
 
   function panel() {
@@ -445,7 +528,7 @@ export function createBackup({ displayName, msg, showErr, showOnce, reload }) {
       h('p', { className: 'hint', text: 'Enthält alle Konten mit Notizen, Bildern, Papierkorb, Freigaben und Korrekturen, aber keine Passwörter.' }),
       h('h3', { className: 'auto-title', text: 'Automatisch auf dem Server' }),
       autoEl,
-      h('p', { className: 'hint', text: 'Jede Woche von allein, die letzten vier Stände bleiben. Sie liegen beim selben Hoster wie die Notizen. Lade deshalb ab und zu eine herunter und bewahre sie woanders auf.' }));
+      h('p', { className: 'hint', text: 'Jede Woche von allein, die letzten vier Stände bleiben. Sie liegen beim selben Hoster wie die Notizen. Lade deshalb ab und zu eine herunter und bewahre sie woanders auf, oder lass sie dir mailen. Kommt eine Mail nicht an, schau im Spam-Ordner nach.' }));
   }
 
   const downloadAll = exclusive(saveAll);

@@ -40,6 +40,8 @@ Release der Oberfläche: `CACHE_NAME` in `sw.js` und `APP_VERSION` in `js/config
 Admin-Bereich → „Gesamtsicherung herunterladen“ sichert alle Benutzer in eine Datei (ohne Passwörter, unverschlüsselt: sicher aufbewahren).
 „Gesamtsicherung einspielen“ zeigt erst eine Vorschau und ergänzt dann Fehlendes oder setzt auf den Stand der Datei zurück.
 Zusätzlich sichert der Server jede Woche von allein und behält vier Stände (Ordner `backups/` auf dem Webspace, Liste im Admin-Bereich).
+Dort lässt sich auch der Versand per Mail einrichten, auf Knopfdruck und jede Woche. Der Anhang ist mit einem eigenen Passwort verschlüsselt: Ohne
+dieses Passwort ist er nicht lesbar, also gut aufheben.
 Neu angelegte Konten bekommen ein Einmal-Passwort. Für einen Umzug: neuen Webspace mit leerer Datenbank deployen, als Admin anmelden, einspielen.
 Wurde stattdessen beim Hoster ein Datenbank-Backup zurückgespielt: danach „Geräte neu abgleichen“ antippen.
 
@@ -47,7 +49,7 @@ Wurde stattdessen beim Hoster ein Datenbank-Backup zurückgespielt: danach „Ge
 ```sh
 # MariaDB/MySQL mit Datenbanken notizen und notizen_test, dann:
 cp config.example.php config.php                              # Zugang + Admin eintragen (Anleitung in der Datei)
-php -S 127.0.0.1:8080 -t .                                    # App: http://127.0.0.1:8080/
+php -d sendmail_path="sh -c 'cat > /tmp/nz-mail.eml'" -S 127.0.0.1:8080 -t .   # Mails landen in der Datei; App: http://127.0.0.1:8080/
 NZ_TEST_DB_USER=nz NZ_TEST_DB_PASS=nz php test/php/run.php    # PHP-Tests (Tabellenpräfix test_)
 npm test                                                      # JS-Tests
 npm run test:e2e                                              # Browser-Tests (Playwright) gegen http://127.0.0.1:8080/

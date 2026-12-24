@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { gunzipSync } from 'node:zlib';
-import { adminBackupParts, foldersTopDown, liveOnly, pack, readAdminBackup, readUserBackup, userBackup } from '../../js/export/backup-format.js';
+import { gunzipSync, gzipSync } from 'node:zlib';
+import { createCipheriv, pbkdf2Sync } from 'node:crypto';
+import { adminBackupParts, decryptBackup, foldersTopDown, isEncrypted, liveOnly, makeKey, pack, readAdminBackup, readUserBackup, userBackup } from '../../js/export/backup-format.js';
 
 const file = (doc) => new Blob([typeof doc === 'string' ? doc : JSON.stringify(doc)]);
 const T = { created_at: 1, updated_at: 2 };
@@ -52,4 +53,23 @@ test('Ordner von oben nach unten, auch bei Kreis und fehlendem Elternteil', () =
   assert.deepEqual(foldersTopDown(rows.folders).map((f) => f.id), ['f1', 'f2']);
   const odd = [{ id: 'a', parent_id: 'b' }, { id: 'b', parent_id: 'a' }, { id: 'c', parent_id: 'x' }];
   assert.deepEqual(foldersTopDown(odd).map((f) => f.id).sort(), ['a', 'b', 'c']);
+});
+
+test('Verschlüsselte Sicherung aus der Mail: Schlüssel, Öffnen, falsches Passwort', async () => {
+  const k = await makeKey('schönes Passwort');
+  const salt = Buffer.from(k.salt, 'hex');
+  assert.equal(k.key, pbkdf2Sync('schönes Passwort'.normalize('NFC'), salt, k.iter, 32, 'sha256').toString('hex'));
+  // Aufbau wie backend/backupmail.php
+  const head = Buffer.alloc(41, 7);
+  head.write('NOTIZENC'); head[8] = 1; head.writeUInt32BE(k.iter, 9); salt.copy(head, 13);
+  const c = createCipheriv('aes-256-gcm', Buffer.from(k.key, 'hex'), head.subarray(29));
+  c.setAAD(head);
+  const enc = Buffer.concat([head, c.update(gzipSync('{"format":"notizen-admin-backup","version":2,"users":[],"errors":[]}')), c.final(), c.getAuthTag()]);
+  const f = new Blob([enc]);
+  assert.deepEqual([await isEncrypted(f), await isEncrypted(new Blob(['{}']))], [true, false]);
+  assert.equal((await readAdminBackup(await decryptBackup(f, 'scho\u0308nes Passwort'))).users.length, 0);
+  await assert.rejects(decryptBackup(f, 'falsch'), /Passwort stimmt nicht/);
+  enc[5000 % enc.length] ^= 1;
+  await assert.rejects(decryptBackup(new Blob([enc]), 'schönes Passwort'));
+  await assert.rejects(readUserBackup(f), /Admin-Bereich/);
 });

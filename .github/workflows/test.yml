@@ -108,7 +108,7 @@ jobs:
           '
       - name: PHP-Server starten
         run: |
-          nohup php -S 127.0.0.1:8080 -t . > php-server.log 2>&1 &
+          nohup php -d sendmail_path="sh -c 'cat > /tmp/nz-mail.eml'" -S 127.0.0.1:8080 -t . > php-server.log 2>&1 &
           for i in $(seq 1 30); do curl -sf "http://127.0.0.1:8080/api.php?r=ping" && break; sleep 1; done
       - name: Playwright installieren
         run: |
