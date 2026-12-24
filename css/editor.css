@@ -58,6 +58,13 @@
   padding: 6px 14px; border-radius: 16px; background: rgba(29, 35, 43, .8); color: #fff; font-size: 14px; white-space: nowrap;
 }
 .ed-hint[hidden] { display: none; }
+.ed-conflict {
+  position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 14; width: max-content; max-width: calc(100% - 16px);
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 8px 8px 14px; font-size: 14px;
+  background: #fff7e6; border: 1px solid #f0d9a8; border-radius: 12px; box-shadow: var(--shadow);
+}
+.ed-conflict > span { flex: 1 1 220px; }
+.ed-conflict[hidden] { display: none; }
 
 /* Lineal (js/ui/ruler.js): transparent über den Seitenflächen; z 4 liegt unter Hinweis (5), Auswahlleiste (15) und Abfragen (20).
    Der Stift schreibt durch (pointer-events none); Position und Drehung setzt der Code per transform. */

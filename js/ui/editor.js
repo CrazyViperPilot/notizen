@@ -128,7 +128,13 @@ export async function mountEditor(el, { noteId }, ctx) {
     h('button', { type: 'button', className: 'btn', text: 'Alle zudecken', onclick: () => { quizAnswer.hidden = true; surface.quizAll(false); } }),
     h('button', { type: 'button', className: 'btn primary', text: 'Fertig', onclick: () => stopQuiz() }));
   const measureEl = h('div', { className: 'ed-measure', 'aria-live': 'off', hidden: true });
-  el.replaceChildren(toolbar.el, h('div', { className: 'ed-body' }, holder, hint, quizBar, measureEl));
+  // Seite aus einem Konflikt (auf zwei Geräten gleichzeitig geändert, der Server hat beide Fassungen behalten)
+  const conflictText = h('span', {});
+  const conflictLook = h('button', { type: 'button', className: 'btn', text: 'Ansehen', onclick: () => { const p = pages.find((x) => x.conflict); if (p) surface.scrollToPage(p.id); } });
+  const conflictKeep = h('button', { type: 'button', className: 'btn', text: 'Beide behalten', onclick: () => solveConflict(false) });
+  const conflictDrop = h('button', { type: 'button', className: 'btn', text: 'Diese löschen', onclick: () => solveConflict(true) });
+  const conflictBar = h('div', { className: 'ed-conflict', role: 'status', hidden: true }, conflictText, conflictLook, conflictKeep, conflictDrop);
+  el.replaceChildren(toolbar.el, h('div', { className: 'ed-body' }, holder, hint, conflictBar, quizBar, measureEl));
 
   // ───── Ebenen der aktuellen Seite (Panel rechts oben, surface.layerAction) ─────
   const layersPanel = createLayersPanel(el.querySelector('.ed-body'), {
@@ -566,7 +572,6 @@ export async function mountEditor(el, { noteId }, ctx) {
   let pages = [];                       // model rows in page order
   let known = new Set();                // ids of pages in `pages`
   let unloaded = new Set();             // ids whose strokes are not downloaded yet
-  const drafts = new Map();             // pageId → strokes string drawn while the page was unloaded
   const saves = new Set();              // running saveStrokes calls
   let closed = false;
   let leaving = false;
@@ -578,7 +583,7 @@ export async function mountEditor(el, { noteId }, ctx) {
   // ───── surface → model ─────
   surface.addEventListener('strokes', (e) => {
     const { pageId, strokes, layers, texts, title } = e.detail;
-    if (unloaded.has(pageId)) { drafts.set(pageId, strokes); return; }
+    if (unloaded.has(pageId)) { track(model.saveDraft(pageId, strokes, texts)); return; }
     track(model.saveStrokes(pageId, strokes, layers, { texts, title }));
   });
 
@@ -616,6 +621,7 @@ export async function mountEditor(el, { noteId }, ctx) {
     const id = surface.currentPageId();
     const i = pages.findIndex((p) => p.id === id);
     const p = i < 0 ? null : pages[i];
+    showConflict(p);
     const meta = p ? model.pageMeta(p) : {};
     toolbar.setPageInfo(i < 0 ? 0 : i + 1, pages.length, !p ? null : {
       paper: p.paper, orient: p.orient, size: p.size || 'a4',
@@ -623,6 +629,29 @@ export async function mountEditor(el, { noteId }, ctx) {
       hasCovers: Array.isArray(meta.covers) && meta.covers.length > 0, canPaste: !!readClip(),
       hasCorrections: corrections.has(p.id), showCorrections,
     });
+  }
+
+  function showConflict(cur) {
+    const n = pages.findIndex((x) => x.conflict);
+    const here = !!(cur && cur.conflict);
+    conflictBar.hidden = n < 0;
+    if (n < 0) return;
+    conflictText.textContent = here
+      ? 'Auf zwei Geräten gleichzeitig geändert. Diese Seite ist die andere Fassung, bitte mit der vorigen vergleichen.'
+      : `Seite ${n + 1}: auf zwei Geräten gleichzeitig geändert, bitte vergleichen.`;
+    conflictLook.hidden = here;
+    conflictKeep.hidden = conflictDrop.hidden = !here;
+  }
+
+  async function solveConflict(drop) {
+    const p = currentPage();
+    if (!p || !p.conflict) return;
+    try {
+      await settle();
+      if (drop) await model.deletePage(p.id); else await model.keepConflict(p.id);
+      await reloadPages();
+      if (drop) toast('Seite liegt 30 Tage im Papierkorb.');
+    } catch (e) { console.error(e); toast('Aktion fehlgeschlagen', { type: 'error' }); }
   }
 
   /** Korrekturen anderer (Abgabe) laden; offline oder Fehler → keine. */
@@ -636,21 +665,20 @@ export async function mountEditor(el, { noteId }, ctx) {
 
   async function reloadPages(initial = false) {
     const seq = ++reloadSeq;
-    const list = await model.listPages(noteId);
+    let list = await model.listPages(noteId);
     if (closed || seq !== reloadSeq) return;
 
-    // Pages that just arrived: merge what was drawn on them meanwhile (flush first, so drafts are complete).
+    // Pages that just arrived: the model merges what was drawn on them meanwhile (flush first, so drafts are complete).
     const arrived = list.filter((p) => typeof p.strokes === 'string' && unloaded.has(p.id));
-    if (arrived.some((p) => drafts.has(p.id))) surface.flush();
-    const merged = new Map();
-    for (const p of arrived) {
-      const draft = drafts.get(p.id);
-      if (draft === undefined) continue;
-      drafts.delete(p.id);
-      const s = encodeStrokes([...decodeStrokes(p.strokes), ...decodeStrokes(draft)]);
-      merged.set(p.id, s);
-      track(model.saveStrokes(p.id, s));
+    if (arrived.length) {
+      await settle();
+      for (const p of arrived) await model.applyDraft(p.id);
+      list = await model.listPages(noteId);
+      if (closed || seq !== reloadSeq) return;
     }
+    const draft = new Map();
+    for (const p of list) if (typeof p.strokes !== 'string') draft.set(p.id, await model.getDraft(p.id));
+    if (closed || seq !== reloadSeq) return;
 
     pages = list;
     known = new Set(list.map((p) => p.id));
@@ -661,12 +689,12 @@ export async function mountEditor(el, { noteId }, ctx) {
       orient: p.orient,
       size: p.size || 'a4',
       bg: p.bg || null,
-      strokes: merged.has(p.id) ? merged.get(p.id) : (typeof p.strokes === 'string' ? p.strokes : '[]'),
+      strokes: typeof p.strokes === 'string' ? p.strokes : (draft.get(p.id) || { strokes: '[]' }).strokes,
       over: showCorrections ? corrections.get(p.id) || '' : '',
       covers: model.pageMeta(p).covers || [],
       learn: model.pageMeta(p).learn || null,
       layers: model.pageMeta(p).layers || null,
-      texts: model.pageMeta(p).texts || null,
+      texts: (draft.get(p.id) || {}).texts || model.pageMeta(p).texts || null,
     }));
     // keepView: the surface keeps unsaved local changes itself.
     surface.setPages(view, { keepView: !initial });
@@ -839,8 +867,8 @@ export async function mountEditor(el, { noteId }, ctx) {
     const ok = await confirmDialog({
       title: 'Blatt löschen?',
       message: last
-        ? 'Dieses Blatt mit allem, was darauf steht, löschen? Das ist das einzige Blatt dieser Notiz. Es wird durch ein leeres Blatt ersetzt.'
-        : 'Dieses Blatt mit allem, was darauf steht, löschen?',
+        ? 'Das Blatt liegt danach 30 Tage im Papierkorb. Es ist das einzige Blatt dieser Notiz und wird durch ein leeres ersetzt.'
+        : 'Das Blatt liegt danach 30 Tage im Papierkorb und lässt sich dort wiederherstellen.',
       okLabel: 'Löschen',
       danger: true,
     });

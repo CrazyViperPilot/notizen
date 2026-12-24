@@ -58,6 +58,15 @@ class StoreHandle {
   put(obj) { return req(this.s.put(obj)); }
   del(key) { return req(this.s.delete(key)); }
   all() { return req(this.s.getAll()); }
+  /** Rows for which test(row) is true, read one by one (page rows can be large). */
+  filter(test) {
+    return new Promise((resolve, reject) => {
+      const out = [];
+      const r = this.s.openCursor();
+      r.onsuccess = () => { const c = r.result; if (!c) return resolve(out); if (test(c.value)) out.push(c.value); c.continue(); };
+      r.onerror = () => reject(r.error);
+    });
+  }
   byIndex(index, value) { return req(this.s.index(index).getAll(value)); }
   count(index, value) { return req(index ? this.s.index(index).count(value) : this.s.count()); }
 }

@@ -221,6 +221,7 @@
   border-radius: var(--radius); box-shadow: var(--shadow);
 }
 .trash-ico { flex: 0 0 auto; font-size: 26px; line-height: 1; }
+.trash-ico img { display: block; width: 56px; max-height: 80px; object-fit: contain; border: 1px solid var(--line); border-radius: 4px; background: #fff; }
 .trash-info { flex: 1 1 200px; min-width: 0; }
 .trash-info .title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .trash-info .when { font-size: 13px; color: var(--muted); margin-top: 2px; }

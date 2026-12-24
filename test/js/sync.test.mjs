@@ -118,3 +118,13 @@ test('restored server: newer local content is pushed again, older is replaced', 
   assert.equal(mergeRestored('note', { id: 'n', dirty: 0, updated_at: 9 }, { id: 'n', rev: 1, updated_at: 5 }).row.dirty, 1);
   assert.equal(mergeRestored('note', undefined, { id: 'n', rev: 1, updated_at: 5 }).row.dirty, 0);
 });
+
+test('pull: until newer strokes are loaded, an edit still conflicts instead of overwriting them', () => {
+  const local = page({ strokes: '[1]', dirty: 0, need: 0, rev: 1 });
+  const a = mergePulled('page', local, page({ rev: 4 }));
+  assert.deepEqual([a.row.rev, a.row.need, a.row.strokes], [1, 1, '[1]']);
+  assert.equal(toChange('page', { ...a.row, strokes: '[1,2]', dirty: 1 }).base_rev, 1);
+  assert.equal(mergePulled('page', a.row, page({ rev: 5 })).row.rev, 1, 'auch beim nächsten Abgleich');
+  assert.equal(mergePulled('page', undefined, page({ rev: 4 })).row.rev, 4);
+  assert.equal(mergeRestored('page', local, page({ rev: 1, bytes: 9, updated_at: 5 })).row.rev, 0);
+});

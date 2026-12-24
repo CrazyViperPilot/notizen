@@ -34,7 +34,12 @@ export async function init(u) {
   if (db) await close();
   user = u;
   db = await openDb(u.id);
-  sync = createSync({ db, api, onStatus: (s) => emit('sync', s), onChange: (c) => emit('change', c) });
+  draftIds = new Set((await db.all('meta')).filter((m) => m.k.startsWith(DRAFT)).map((m) => m.k.slice(DRAFT.length)));
+  for (const id of draftIds) await applyDraft(id);
+  sync = createSync({ db, api, onStatus: (s) => emit('sync', s), onChange: (c) => {
+    if (c.kind === 'page' && draftIds.has(c.id)) applyDraft(c.id).catch((e) => console.error(e));
+    emit('change', c);
+  } });
   sync.start();
 }
 
@@ -55,11 +60,25 @@ export async function wipe(userId) {
 export function currentUser() { return user; }
 export function syncStatus() { return sync ? sync.status : { state: 'idle', pending: 0, lastSync: 0, error: null }; }
 export function syncNow() { return sync ? sync.now() : Promise.resolve(); }
+/** Tries changes again that the server rejected (e.g. storage was full). */
+export function syncRetry() { return sync ? sync.retry() : Promise.resolve(); }
+/** Rejected changes: [{kind, id, name, error}], error = code from the server. */
+export async function listRejected() {
+  const h = need();
+  const out = [];
+  for (const f of await h.byIndex('folders', 'dirty', 2)) out.push({ kind: 'folder', id: f.id, name: f.name, error: f.error });
+  for (const n of await h.byIndex('notes', 'dirty', 2)) out.push({ kind: 'note', id: n.id, name: n.title, error: n.error });
+  for (const p of await h.byIndex('pages', 'dirty', 2)) {
+    const n = await h.get('notes', p.note_id);
+    out.push({ kind: 'page', id: p.id, name: n ? n.title : '', error: p.error });
+  }
+  return out;
+}
 /** Number of local changes not yet on the server (incl. rejected ones). */
 export async function pendingCount() {
   if (!db) return 0;
   return db.tx(['folders', 'notes', 'pages'], 'readonly', async (h) => {
-    let n = 0;
+    let n = draftIds.size;
     for (const s of ['folders', 'notes', 'pages']) n += (await h[s].count('dirty', 1)) + (await h[s].count('dirty', 2));
     return n;
   });
@@ -377,6 +396,19 @@ export async function addPage(noteId, afterPageId, { paper, orient, size = 'a4' 
   return page;
 }
 
+export async function restorePage(id) {
+  const p = await getPage(id);
+  if (!p || !p.deleted_at) return;
+  await write('page', { ...p, deleted_at: null });
+  await touchNote(p.note_id, true);
+}
+
+/** Der Hinweis „auf zwei Geräten gleichzeitig geändert“ ist erledigt: die Seite ist eine normale Seite. */
+export async function keepConflict(id) {
+  const p = await getPage(id);
+  if (p && p.conflict) await write('page', { ...p, conflict: 0 }, { touch: false });
+}
+
 export async function deletePage(id) {
   const p = await getPage(id);
   if (!p) return;
@@ -439,6 +471,53 @@ export async function saveStrokes(pageId, strokes, layers, { texts, title } = {}
   return r;
 }
 
+// ───── Entwürfe: Striche auf einer Seite, deren Inhalt noch nicht geladen ist ─────
+// Sie liegen als meta 'draft:<Seite>' {strokes, texts} auf dem Gerät und werden mit den Strichen vom Server vereint, sobald
+// diese da sind, auch wenn die Notiz inzwischen zu oder die App neu gestartet ist.
+
+const DRAFT = 'draft:';
+let draftIds = new Set();
+
+export async function saveDraft(pageId, strokes, texts = null) {
+  draftIds.add(pageId);
+  await need().put('meta', { k: DRAFT + pageId, v: { strokes, texts } });
+  await applyDraft(pageId);   // vielleicht ist die Seite gerade angekommen
+  if (sync) sync.schedule();
+}
+
+/** {strokes, texts} oder null. */
+export async function getDraft(pageId) {
+  if (!draftIds.has(pageId)) return null;
+  const m = await need().get('meta', DRAFT + pageId);
+  return m ? m.v : null;
+}
+
+/** Entwurf in die Seite übernehmen, sobald ihre Striche da sind. Mehrfach aufrufbar: gleiche Strich-ids kommen nur einmal. */
+export async function applyDraft(pageId) {
+  const done = await need().tx(['pages', 'meta'], 'readwrite', async (h) => {
+    const m = await h.meta.get(DRAFT + pageId);
+    if (!m) return 'none';
+    const p = await h.pages.get(pageId);
+    if (p && !p.purged && (typeof p.strokes !== 'string' || p.need)) return 'wait';
+    await h.meta.del(DRAFT + pageId);
+    if (!p || p.purged) return 'none';   // Seite ist endgültig weg
+    const have = decodeStrokes(p.strokes);
+    const ids = new Set(have.map((s) => s.id));
+    const add = decodeStrokes(m.v.strokes).filter((s) => !ids.has(s.id));
+    if (!add.length) return 'none';
+    const strokes = encodeStrokes([...have, ...add]);
+    const meta = pageMeta(p);
+    if (m.v.texts && m.v.texts.length) meta.texts = [...(meta.texts || []), ...m.v.texts];
+    const json = Object.keys(meta).length ? JSON.stringify(meta) : null;
+    await h.pages.put({ ...p, strokes, bytes: strokes.length, meta: json && json.length > 32000 ? p.meta : json,
+      dirty: 1, lrev: (p.lrev || 0) + 1, updated_at: Math.max(Date.now(), (p.updated_at || 0) + 1) });
+    return 'merged';
+  });
+  if (done !== 'wait') draftIds.delete(pageId);
+  if (done === 'merged') { emit('change', { kind: 'page', id: pageId }); if (sync) sync.schedule(); }
+  return done;
+}
+
 /** Keeps note.updated_at roughly current for "last changed" sorting (at most once a minute while writing). */
 async function touchNote(noteId, force) {
   const n = await getNote(noteId);
@@ -489,12 +568,19 @@ export async function listRecent() {
 
 // ───────────────────────── trash & search ─────────────────────────
 
-/** Deleted items whose parents are not deleted (the "top" of each deleted subtree). */
+/**
+ * Deleted items whose parents are not deleted (the "top" of each deleted subtree). pages: single deleted sheets with
+ * content, {row, note_title}; empty ones are left out (they disappear after 30 days like everything else).
+ */
 export async function listTrash() {
   const map = await folderMap();
   const folders = [...map.values()].filter((f) => !f.purged && f.deleted_at && !folderGone(map, f.parent_id));
   const notes = (await need().all('notes')).filter((n) => !n.purged && n.deleted_at && !folderGone(map, n.folder_id));
-  return { folders: folders.sort(byName), notes: notes.sort((a, b) => b.deleted_at - a.deleted_at) };
+  const live = new Map((await need().all('notes')).filter((n) => !n.purged && !n.deleted_at && !folderGone(map, n.folder_id)).map((n) => [n.id, n]));
+  const pages = (await need().tx('pages', 'readonly', (h) => h.pages.filter((p) => p.deleted_at && !p.purged && live.has(p.note_id) && (p.strokes !== '[]' || p.bg))))
+    .map((row) => ({ row, note_title: live.get(row.note_id).title }));
+  const newest = (a, b) => b.deleted_at - a.deleted_at;
+  return { folders: folders.sort(byName), notes: notes.sort(newest), pages: pages.sort((a, b) => newest(a.row, b.row)) };
 }
 
 /** Delete permanently (also everything inside). */
@@ -504,12 +590,14 @@ export async function purge(kind, id) {
   if (!row) return;
   const now = Date.now();
   await write(kind, { ...row, purged: 1, deleted_at: row.deleted_at || now, updated_at: now }, { touch: false });
+  if (sync) sync.retryAt = 0;   // jetzt ist wieder Platz: Abgelehntes beim nächsten Abgleich noch einmal versuchen
 }
 
 export async function emptyTrash() {
   const t = await listTrash();
   for (const f of t.folders) await purge('folder', f.id);
   for (const n of t.notes) await purge('note', n.id);
+  for (const p of t.pages) await purge('page', p.row.id);
 }
 
 export async function search(q) {

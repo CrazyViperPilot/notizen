@@ -26,6 +26,17 @@ function renderPage(page, img) {
   return new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
 }
 
+/** Object-URL einer einzelnen Seite (Papierkorb), nicht gecacht; null bei Fehler. */
+export async function pageThumb(model, page) {
+  try {
+    const blob = await renderPage(page, page.bg ? await model.getImage(page.bg, { noteId: page.note_id }) : null);
+    return blob ? URL.createObjectURL(blob) : null;
+  } catch (e) {
+    console.error(e);
+    return null;
+  }
+}
+
 /** Object-URL des Vorschaubilds der ersten Seite, oder null (keine Seite, Fehler). */
 export async function noteThumb(model, note) {
   try {

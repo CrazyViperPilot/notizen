@@ -1,7 +1,9 @@
 // Client sync engine (docs/ARCHITEKTUR.md 5.4). Local rows carry:
-//   dirty: 0 = in sync, 1 = local change to push, 2 = rejected by the server (kept, shown as error)
+//   dirty: 0 = in sync, 1 = local change to push, 2 = rejected by the server (kept, shown as error, tried again later)
 //   lrev:  local change counter (detects edits made while a push was in flight)
-//   need:  pages only, 1 = strokes outdated/missing, fetch via sync_pages
+//   need:  pages only, 1 = strokes outdated/missing, fetch via sync_pages. Until then `rev` stays that of the strokes we
+//          have, so an edit on them conflicts (server keeps both) instead of overwriting the newer ones.
+// Strokes drawn on a page that is not loaded yet wait in the meta store as 'draft:<page id>' (js/model.js).
 // The pure functions mergePulled() and applyPushResult() hold the merge rules and are unit-tested.
 
 import { ApiError } from './api.js';
@@ -13,6 +15,10 @@ const PUSH_MAX = 50;
 const PUSH_MAX_BYTES = 6 * 1024 * 1024;
 const PAGES_MAX_BYTES = 3 * 1024 * 1024;
 const PERIOD = 60000;
+// Rejected changes are tried again at every start, on request, after deleting for good, and once per interval. These
+// codes cannot heal by waiting, so they are left out of the interval.
+const RETRY_MS = 15 * 60000;
+const HOPELESS = ['page_too_large', 'too_large', 'invalid', 'forbidden', 'cycle'];
 const BACKOFF = [5000, 15000, 30000, 60000, 120000, 300000];
 
 // ───────────────────────── pure merge rules ─────────────────────────
@@ -25,7 +31,7 @@ export function mergePulled(kind, local, row) {
   if (kind !== 'page') return { action: 'put', row: { ...row, dirty: 0, lrev } };
   const have = local && typeof local.strokes === 'string';
   const same = have && local.rev === row.rev && !local.need;
-  return { action: 'put', row: { ...row, dirty: 0, lrev, strokes: have ? local.strokes : null, need: same ? 0 : 1 } };
+  return { action: 'put', row: { ...row, rev: have && !same ? local.rev : row.rev, dirty: 0, lrev, strokes: have ? local.strokes : null, need: same ? 0 : 1 } };
 }
 
 /**
@@ -40,6 +46,7 @@ export function mergeRestored(kind, local, row) {
   if (kind === 'page' && a.action === 'put') {
     const same = ink && !local.need && local.updated_at === row.updated_at && local.strokes.length === row.bytes;
     a.row.need = same ? 0 : 1;
+    a.row.rev = same || !ink ? row.rev : 0;   // revs of two histories say nothing: 0 always conflicts
   }
   return a;
 }
@@ -104,7 +111,7 @@ class SyncEngine {
     this.db = db; this.api = api; this.onStatus = onStatus; this.onChange = onChange;
     this.status = { state: 'idle', pending: 0, lastSync: 0, error: null };
     this.running = false; this.again = false; this.stopped = false;
-    this.timer = 0; this.failures = 0;
+    this.timer = 0; this.failures = 0; this.retryAt = 0;
     this._onOnline = () => this.now();
     this._onVisible = () => { if (!document.hidden) this.now(); };
   }
@@ -113,7 +120,7 @@ class SyncEngine {
     window.addEventListener('online', this._onOnline);
     document.addEventListener('visibilitychange', this._onVisible);
     this.interval = setInterval(() => this.now(), PERIOD);
-    this.now();
+    this.retry().catch(() => this.now());
   }
 
   stop() {
@@ -132,9 +139,23 @@ class SyncEngine {
     this._countPending().catch(() => {});
   }
 
+  /** Tries rejected changes again (all, or only those that may work after waiting). */
+  async retry(all = true) {
+    this.retryAt = Date.now() + RETRY_MS;
+    await this.db.tx(['folders', 'notes', 'pages'], 'readwrite', async (h) => {
+      for (const kind of KINDS) {
+        for (const row of await h[STORE[kind]].byIndex('dirty', 2)) {
+          if (all || !HOPELESS.includes(row.error)) await h[STORE[kind]].put({ ...row, dirty: 1 });
+        }
+      }
+    });
+    return this.now();
+  }
+
   async now() {
     if (this.stopped) return;
     if (this.running) { this.again = true; return; }
+    if (Date.now() > this.retryAt && this.status.failed) return this.retry(false);
     clearTimeout(this.timer);
     this.running = true;
     try {
@@ -174,8 +195,9 @@ class SyncEngine {
 
   async _countPending() {
     if (this.stopped) return; // database may be closed (logout / user switch)
-    const n = await this.db.tx(['folders', 'notes', 'pages'], 'readonly', async (h) =>
-      (await h.folders.count('dirty', 1)) + (await h.notes.count('dirty', 1)) + (await h.pages.count('dirty', 1)));
+    const n = await this.db.tx(['folders', 'notes', 'pages', 'meta'], 'readonly', async (h) =>
+      (await h.folders.count('dirty', 1)) + (await h.notes.count('dirty', 1)) + (await h.pages.count('dirty', 1))
+      + (await h.meta.all()).filter((m) => m.k.startsWith('draft:')).length);
     const failed = await this.db.tx(['folders', 'notes', 'pages'], 'readonly', async (h) =>
       (await h.folders.count('dirty', 2)) + (await h.notes.count('dirty', 2)) + (await h.pages.count('dirty', 2)));
     if (n !== this.status.pending || failed !== this.status.failed) this._set({ pending: n, failed });
@@ -206,7 +228,7 @@ class SyncEngine {
         // Parents before children, also across batches: otherwise the server cannot attach a subfolder yet.
         if (kind === 'folder') rows = sortFoldersParentsFirst(rows, await h.folders.all());
         for (const row of rows) {
-          if (kind === 'page' && typeof row.strokes !== 'string') continue; // not loaded yet: never push blank ink
+          if (kind === 'page' && typeof row.strokes !== 'string' && !row.purged) continue; // not loaded yet: never push blank ink
           if (kind === 'page' && row.bg && pendingAssets.has(row.bg)) continue; // its image is not on the server yet
           out.push({ kind, row });
         }
@@ -222,7 +244,7 @@ class SyncEngine {
       const batch = [];
       let bytes = 0;
       for (const r of rows) {
-        const b = r.kind === 'page' ? r.row.strokes.length + 300 : 300;
+        const b = (r.row.strokes || '').length + 300;
         if (batch.length && (batch.length >= PUSH_MAX || bytes + b > PUSH_MAX_BYTES)) break;
         batch.push(r);
         bytes += b;
@@ -230,7 +252,7 @@ class SyncEngine {
       const sent = batch.map((r) => ({ kind: r.kind, id: r.row.id, lrev: r.row.lrev || 0 }));
       const res = await this.api.post('sync_push', { changes: batch.map((r) => toChange(r.kind, r.row)) });
       const changed = [];
-      await this.db.tx(['folders', 'notes', 'pages', 'thumbs'], 'readwrite', async (h) => {
+      await this.db.tx(['folders', 'notes', 'pages', 'thumbs', 'assets'], 'readwrite', async (h) => {
         for (let i = 0; i < sent.length; i++) {
           const s = sent[i];
           const result = res.results[i];
@@ -239,6 +261,10 @@ class SyncEngine {
           const local = await store.get(s.id);
           const a = applyPushResult(s.kind, local, s.lrev, result);
           if (a.action === 'put') await store.put(a.row);
+          if (result.code === 'missing_asset' && local && local.bg) {   // the server lost the image: upload it before the next try
+            const img = await h.assets.get(local.bg);
+            if (img && img.uploaded) await h.assets.put({ ...img, uploaded: 0 });
+          }
           if (a.action === 'delete') await this._deleteLocal(h, s.kind, s.id);
           if (a.action !== 'none') changed.push({ kind: s.kind, id: s.id });
         }
@@ -329,7 +355,8 @@ class SyncEngine {
   }
 
   async _fetchStrokes() {
-    const need = (await this.db.byIndex('pages', 'need', 1)).filter((p) => !p.dirty);
+    // A changed page (moved, trashed) without strokes needs them too, otherwise its change could never be pushed.
+    const need = (await this.db.byIndex('pages', 'need', 1)).filter((p) => !p.dirty || (typeof p.strokes !== 'string' && !p.purged));
     while (need.length) {
       const batch = [];
       let bytes = 0;
@@ -343,8 +370,15 @@ class SyncEngine {
       await this.db.tx('pages', 'readwrite', async (h) => {
         for (const row of res.pages) {
           const local = await h.pages.get(row.id);
-          if (!local || local.dirty || local.rev > row.rev) continue;
-          await h.pages.put({ ...local, ...row, need: 0, dirty: 0 });
+          if (!local) continue;
+          if (local.dirty) {
+            if (typeof local.strokes === 'string') continue;
+            await h.pages.put({ ...local, strokes: row.strokes, bytes: row.bytes, need: 0 });
+            this.again = true;
+          } else {
+            if (local.rev > row.rev) continue;
+            await h.pages.put({ ...local, ...row, need: 0, dirty: 0 });
+          }
           changed.push({ kind: 'page', id: row.id });
         }
       });

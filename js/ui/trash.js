@@ -1,7 +1,8 @@
-// Papierkorb: gelöschte Ordner und Notizen wiederherstellen oder endgültig löschen.
+// Papierkorb: gelöschte Ordner, Notizen und einzelne Blätter wiederherstellen oder endgültig löschen.
 // Einstieg: mountTrash(el, {}, ctx) → unmount. Daten ausschließlich über ctx.model. Gestaltung: css/library.css.
 
 import { h, toast, confirmDialog } from './dom.js';
+import { pageThumb } from './thumbs.js';
 
 const RELOAD_MS = 150;
 
@@ -43,6 +44,7 @@ export async function mountTrash(el, params, ctx) {
     const rows = [
       ...t.folders.map((f) => row('folder', f, f.name)),
       ...t.notes.map((n) => row('note', n, n.title)),
+      ...t.pages.map((p) => row('page', p.row, p.note_title)),
     ];
     emptyBtn.disabled = rows.length === 0;
     if (rows.length) {
@@ -55,19 +57,30 @@ export async function mountTrash(el, params, ctx) {
   }
 
   function row(kind, item, name) {
-    const isFolder = kind === 'folder';
+    const what = { folder: 'Ordner', note: 'Notiz', page: 'Blatt aus dieser Notiz' }[kind];
+    const ico = h('div', { className: 'trash-ico', text: kind === 'folder' ? '📁' : '📝', 'aria-hidden': 'true' });
+    if (kind === 'page') showThumb(ico, item);
     return h('div', { className: 'trash-row' },
-      h('div', { className: 'trash-ico', text: isFolder ? '📁' : '📝', 'aria-hidden': 'true' }),
+      ico,
       h('div', { className: 'trash-info' },
         h('div', { className: 'title', text: name }),
-        h('div', { className: 'when', text: (isFolder ? 'Ordner · ' : 'Notiz · ') + 'gelöscht am ' + dateStr(item.deleted_at) })),
+        h('div', { className: 'when', text: what + ' · gelöscht am ' + dateStr(item.deleted_at) })),
       h('div', { className: 'trash-actions' },
         h('button', { className: 'btn', type: 'button', text: 'Wiederherstellen', onclick: () => restore(kind, item) }),
         h('button', { className: 'btn quiet-danger', type: 'button', text: 'Endgültig löschen', onclick: () => purge(kind, item, name) })));
   }
 
+  async function showThumb(slot, page) {
+    const src = await pageThumb(model, page);
+    if (!src) return;
+    if (!alive) { URL.revokeObjectURL(src); return; }
+    const done = () => URL.revokeObjectURL(src);
+    slot.replaceChildren(h('img', { alt: '', onload: done, onerror: done, src }));
+  }
+
   async function restore(kind, item) {
     try {
+      if (kind === 'page') { await model.restorePage(item.id); toast('Wieder an der alten Stelle in der Notiz'); return; }
       if (kind === 'folder') await model.restoreFolder(item.id);
       else await model.restoreNote(item.id);
       toast('Wiederhergestellt');
@@ -79,7 +92,7 @@ export async function mountTrash(el, params, ctx) {
       title: 'Endgültig löschen?',
       message: kind === 'folder'
         ? `„${name}“ und alle Notizen darin werden endgültig gelöscht. Das lässt sich nicht rückgängig machen.`
-        : `„${name}“ wird endgültig gelöscht. Das lässt sich nicht rückgängig machen.`,
+        : `${kind === 'page' ? `Das Blatt aus „${name}“` : `„${name}“`} wird endgültig gelöscht. Das lässt sich nicht rückgängig machen.`,
       okLabel: 'Endgültig löschen',
       danger: true,
     });
@@ -93,7 +106,7 @@ export async function mountTrash(el, params, ctx) {
   async function emptyTrash() {
     const ok = await confirmDialog({
       title: 'Papierkorb leeren?',
-      message: 'Alle Notizen und Ordner im Papierkorb werden endgültig gelöscht. Das lässt sich nicht rückgängig machen.',
+      message: 'Alle Ordner, Notizen und Blätter im Papierkorb werden endgültig gelöscht. Das lässt sich nicht rückgängig machen.',
       okLabel: 'Leeren',
       danger: true,
     });
