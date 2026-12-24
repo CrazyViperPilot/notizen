@@ -744,7 +744,8 @@ Lernhilfe für Klasse 5 und 6, ohne KI: die Aufgabe wird getippt (nicht erkannt)
   `admin_restore_items` (Ordner, Notizen, Seiten) → `admin_restore_finish` → `admin_restore_links` (Freigaben, Korrekturen, zuletzt).
   - `mode add`: Vorhandenes bleibt unverändert, Fehlendes kommt dazu. `mode reset`: Vorhandenes bekommt den Stand der Sicherung, was
     nicht in ihr steht, kommt in den Papierkorb. Zweimal einspielen ändert nichts.
-  - Geschrieben wird nur in das gewählte Konto; eine id, die einem anderen gehört, bleibt unberührt. Das Speicherlimit bremst nicht.
+  - Geschrieben wird nur in das gewählte Konto; eine id, die einem anderen gehört, bleibt unberührt. Reicht das Speicherlimit
+    nicht, sagt es die Vorschau, und das Einspielen für dieses Konto hält an (Limit erhöhen, dieselbe Datei noch einmal einspielen).
   - Neue Konten bekommen ein Einmal-Passwort. Mit der alten `id` passt die lokale Datenbank der Geräte (`notizen-u<id>`) weiter.
 
 ### 18.2 Datenstand-Kennung (zurückgespielte Datenbank)
