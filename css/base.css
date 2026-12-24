@@ -8,10 +8,16 @@
   --muted: #67717e;
   --accent: #2f5fd0;
   --accent-soft: #dfe8fb;
+  --on-accent: #ffffff;      /* Schrift auf --accent, --danger, --ok */
   --danger: #c0392b;
   --danger-soft: #fbe3e0;
   --ok: #1e8449;
   --warn: #b9770e;
+  --field: #ffffff;
+  --desk: #e9ecef;           /* Fläche hinter dem Papier */
+  --bubble: rgba(241, 243, 246, .94);
+  --warn-soft: #fff7e6;
+  --warn-line: #f0d9a8;
   --radius: 12px;
   --radius-sm: 8px;
   --shadow: 0 2px 10px rgba(20, 30, 50, .12);
@@ -21,6 +27,30 @@
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   color-scheme: light;
+}
+/* Dunkle Oberfläche (js/theme.js). Papier, Miniaturen und was auf dem Papier liegt (Lineal, Abdeckungen) bleiben hell. */
+:root[data-theme="dark"] {
+  --bg: #14171c;
+  --panel: #20252c;
+  --panel-2: #292f38;
+  --line: #3a424d;
+  --text: #e6e9ee;
+  --muted: #a0a9b6;
+  --accent: #8fb0ff;
+  --accent-soft: #2b3b5e;
+  --on-accent: #10151f;
+  --danger: #ff8f84;
+  --danger-soft: #4a2725;
+  --ok: #6fcf97;
+  --warn: #f0b455;
+  --field: #181c22;
+  --desk: #0f1115;
+  --bubble: rgba(41, 47, 56, .94);
+  --warn-soft: #3b3220;
+  --warn-line: #6b5630;
+  --shadow: 0 2px 10px rgba(0, 0, 0, .4);
+  --shadow-lg: 0 10px 40px rgba(0, 0, 0, .6);
+  color-scheme: dark;
 }
 
 * { box-sizing: border-box; }
@@ -46,8 +76,8 @@ body {
 }
 .btn:active { transform: translateY(1px); }
 .btn:disabled { opacity: .4; cursor: default; }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-.btn.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.btn.danger { background: var(--danger); border-color: var(--danger); color: var(--on-accent); }
 .btn.ghost { background: transparent; border-color: transparent; }
 .btn.icon { padding: 0; font-size: 20px; }
 .btn.on { background: var(--accent-soft); border-color: var(--accent); }
@@ -58,7 +88,7 @@ body {
 .input, select.input {
   min-height: var(--tap); padding: 0 12px; border: 1px solid var(--line); border-radius: var(--radius-sm);
   font: inherit; font-size: 16px; /* ≥16px: iOS zoomt sonst beim Fokus */
-  background: #fff; color: var(--text); width: 100%;
+  background: var(--field); color: var(--text); width: 100%;
 }
 .input:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color: var(--accent); }
 .error-text { color: var(--danger); font-size: 14px; min-height: 1.2em; }
@@ -81,8 +111,8 @@ body {
 .nz-toasts { position: fixed; left: 50%; bottom: calc(16px + var(--safe-bottom)); transform: translateX(-50%); z-index: 400;
   display: flex; flex-direction: column; gap: 8px; align-items: center; pointer-events: none; }
 .nz-toast { background: #1d232b; color: #fff; padding: 10px 16px; border-radius: 20px; box-shadow: var(--shadow); font-size: 15px; max-width: 90vw; }
-.nz-toast.error { background: var(--danger); }
-.nz-toast.ok { background: var(--ok); }
+.nz-toast.error { background: var(--danger); color: var(--on-accent); }
+.nz-toast.ok { background: var(--ok); color: var(--on-accent); }
 
 .nz-update { position: fixed; left: 50%; bottom: calc(16px + var(--safe-bottom)); transform: translateX(-50%); z-index: 90;
   display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 16px; white-space: nowrap; background: var(--panel); border: 1px solid var(--line);

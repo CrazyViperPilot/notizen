@@ -15,6 +15,7 @@ import { createCompass } from './compass.js';
 import { createLayersPanel } from './layers-panel.js';
 import { createGuitarPanel } from './guitar-panel.js';
 import { createRechnenPanel } from './rechnen-panel.js';
+import { createMetronome } from './metronome.js';
 import { parseTabText, layoutImport, firstFreeStaff } from '../ink/tab-import.js';
 import { placeTitle } from '../ink/guitar.js';
 import { boxOf, cleanTexts, liveTexts } from '../ink/texts.js';
@@ -77,8 +78,8 @@ function fileName(title) {
   return base + '.pdf';
 }
 
-/** mountEditor(el, {noteId}, ctx) → unmount */
-export async function mountEditor(el, { noteId }, ctx) {
+/** mountEditor(el, {noteId, pageId?}, ctx) → unmount. pageId: dort beginnen (Fundstelle der Suche). */
+export async function mountEditor(el, { noteId, pageId = null }, ctx) {
   let note = await model.getNote(noteId);
   if (await isGone(note)) {
     toast('Diese Notiz ist nicht mehr vorhanden.', { type: 'error' });
@@ -480,13 +481,16 @@ export async function mountEditor(el, { noteId }, ctx) {
   let speedIdx = (() => { try { const v = JSON.parse(localStorage.getItem('notizen:mitspielen')); return Number.isInteger(v) && v >= 0 && v < SPEEDS.length ? v : 3; } catch { return 3; } })();
   const playToggle = h('button', { type: 'button', className: 'btn primary play-toggle', onclick: () => togglePause() });
   const playSpeed = h('span', { className: 'play-speed', 'aria-live': 'polite' });
+  const metronome = createMetronome();
   const playBar = h('div', { className: 'play-bar', role: 'toolbar', 'aria-label': 'Mitspielen', hidden: true },
     playToggle,
     h('button', { type: 'button', className: 'btn', text: '−', title: 'Langsamer', 'aria-label': 'Langsamer', onclick: () => setSpeed(-1) }),
     playSpeed,
     h('button', { type: 'button', className: 'btn', text: '+', title: 'Schneller', 'aria-label': 'Schneller', onclick: () => setSpeed(1) }),
     h('button', { type: 'button', className: 'btn', text: '⤒', title: 'Zum Seitenanfang', 'aria-label': 'Zum Seitenanfang', onclick: () => surface.scrollToPage(surface.currentPageId()) }),
-    h('button', { type: 'button', className: 'btn', text: 'Fertig', onclick: () => stopPlay() }));
+    metronome.button,
+    h('button', { type: 'button', className: 'btn', text: 'Fertig', onclick: () => stopPlay() }),
+    metronome.panel);
   el.querySelector('.ed-body').append(playBar);
 
   function syncGuitar() {
@@ -564,6 +568,7 @@ export async function mountEditor(el, { noteId }, ctx) {
     if (!playing) return;
     cancelAnimationFrame(playing.raf);
     playing = null;
+    metronome.stop();
     playBar.hidden = true;
     syncGuitar();
   }
@@ -982,6 +987,7 @@ export async function mountEditor(el, { noteId }, ctx) {
   // ───── start ─────
   try {
     await reloadPages(true);
+    if (pageId && known.has(pageId)) surface.scrollToPage(pageId);
     syncGuitar();
     loadCorrections();
   } catch (e) {

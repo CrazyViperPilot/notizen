@@ -95,6 +95,7 @@ export class Db {
   put(store, obj) { return this.tx(store, 'readwrite', (h) => h[store].put(obj)); }
   del(store, key) { return this.tx(store, 'readwrite', (h) => h[store].del(key)); }
   all(store) { return this.tx(store, 'readonly', (h) => h[store].all()); }
+  filter(store, test) { return this.tx(store, 'readonly', (h) => h[store].filter(test)); }
   byIndex(store, index, value) { return this.tx(store, 'readonly', (h) => h[store].byIndex(index, value)); }
   count(store, index, value) { return this.tx(store, 'readonly', (h) => h[store].count(index, value)); }
   close() { this.d.close(); }

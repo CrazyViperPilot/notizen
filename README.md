@@ -39,6 +39,7 @@ Release der Oberfläche: `CACHE_NAME` in `sw.js` und `APP_VERSION` in `js/config
 
 Admin-Bereich → „Gesamtsicherung herunterladen“ sichert alle Benutzer in eine Datei (ohne Passwörter, unverschlüsselt: sicher aufbewahren).
 „Gesamtsicherung einspielen“ zeigt erst eine Vorschau und ergänzt dann Fehlendes oder setzt auf den Stand der Datei zurück.
+Zusätzlich sichert der Server jede Woche von allein und behält vier Stände (Ordner `backups/` auf dem Webspace, Liste im Admin-Bereich).
 Neu angelegte Konten bekommen ein Einmal-Passwort. Für einen Umzug: neuen Webspace mit leerer Datenbank deployen, als Admin anmelden, einspielen.
 Wurde stattdessen beim Hoster ein Datenbank-Backup zurückgespielt: danach „Geräte neu abgleichen“ antippen.
 

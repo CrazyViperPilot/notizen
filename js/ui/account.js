@@ -4,6 +4,7 @@
 import { api, ApiError } from '../api.js';
 import { h, toast, confirmDialog, formatBytes, relTime } from './dom.js';
 import { createStatusBadge } from './status.js';
+import { APP_DATE, APP_VERSION } from '../config.js';
 
 const PREFS_KEY = 'notizen:prefs';
 const MIN_PW = 10;
@@ -119,6 +120,8 @@ export async function mountAccount(el, params, ctx) {
     },
   });
 
+  const darkInput = h('input', { type: 'checkbox', role: 'switch', checked: window.nzTheme.isDark(), onchange: (e) => window.nzTheme.set(e.target.checked) });
+
   const smoothLevels = [['direct', 'Direkt'], ['normal', 'Normal'], ['strong', 'Stark']];
   const smoothNow = ['direct', 'normal', 'strong'].includes(prefs.smoothing) ? prefs.smoothing : 'normal';
   const smoothBtns = smoothLevels.map(([lvl, label]) => h('button', {
@@ -174,13 +177,18 @@ export async function mountAccount(el, params, ctx) {
         h('p', { className: 'muted acc-hint', text: 'Abmelden lässt die Notizen auf diesem Gerät liegen. Ob sie gelöscht werden, wird vorher gefragt.' })),
       section('Einstellungen',
         h('label', { className: 'acc-switch' },
+          h('span', { text: 'Dunkle Oberfläche' }),
+          darkInput),
+        h('p', { className: 'muted acc-hint', text: 'Gilt für dieses Gerät. Das Papier bleibt hell.' }),
+        h('label', { className: 'acc-switch' },
           h('span', { text: 'Mit Finger zeichnen' }),
           drawInput),
         h('p', { className: 'muted acc-hint', text: 'Für Geräte ohne Apple Pencil. Dann scrollst du mit zwei Fingern.' }),
         h('div', { className: 'acc-row' }, h('span', { text: 'Glättung der Schrift' }), h('div', { className: 'acc-seg', role: 'group', 'aria-label': 'Glättung' }, smoothBtns)),
         h('div', { className: 'acc-row' }, h('span', { text: 'Länge des Lineals' }), h('div', { className: 'acc-seg', role: 'group', 'aria-label': 'Länge des Lineals' }, rulerBtns)),
         h('p', { className: 'muted acc-hint', text: '„Direkt“ folgt dem Stift ganz genau, „Stark“ macht zittrige Linien ruhiger. Gilt beim nächsten Öffnen einer Notiz.' }),
-        h('p', { className: 'muted acc-hint', text: 'Gesten: mit zwei Fingern tippen = Rückgängig, mit drei Fingern = Wiederholen, lange mit dem Finger auf einen Strich drücken = dessen Farbe übernehmen, schnell mit zwei Fingern zusammenziehen = ganze Seite. Bleistift: Apple Pencil schräg halten = breiter, weicher Strich zum Schraffieren.' })),
+        h('p', { className: 'muted acc-hint', text: 'Gesten: mit zwei Fingern tippen = Rückgängig, mit drei Fingern = Wiederholen, lange mit dem Finger auf einen Strich drücken = dessen Farbe übernehmen, schnell mit zwei Fingern zusammenziehen = ganze Seite. Bleistift: Apple Pencil schräg halten = breiter, weicher Strich zum Schraffieren.' }),
+        row('Version', h('span', { className: 'acc-val acc-version', text: `${APP_VERSION} vom ${APP_DATE.split('-').reverse().join('.')}` }))),
       user.role === 'admin'
         ? h('a', { className: 'btn acc-admin', href: 'admin.html', text: 'Admin-Bereich öffnen' })
         : null));

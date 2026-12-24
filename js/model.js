@@ -8,6 +8,7 @@ import { createSync } from './sync.js';
 import { api } from './api.js';
 import { PAGE_SIZES, pageDims } from './config.js';
 import { decodeStrokes, encodeStrokes } from './ink/codec.js';
+import { cleanTexts } from './ink/texts.js';
 
 const STORE = { folder: 'folders', note: 'notes', page: 'pages' };
 const NOTE_TOUCH_MS = 60000;
@@ -28,7 +29,10 @@ export function uuid() {
 
 export function on(ev, fn) { listeners[ev].add(fn); }
 export function off(ev, fn) { listeners[ev].delete(fn); }
-function emit(ev, data) { for (const fn of [...listeners[ev]]) { try { fn(data); } catch (e) { console.error(e); } } }
+function emit(ev, data) {
+  if (ev === 'change' && (!data || data.kind === 'page')) pageTexts = null;
+  for (const fn of [...listeners[ev]]) { try { fn(data); } catch (e) { console.error(e); } }
+}
 
 export async function init(u) {
   if (db) await close();
@@ -45,6 +49,7 @@ export async function init(u) {
 
 export async function close() {
   imageCache.clear();
+  pageTexts = null;
   if (sync) sync.stop();
   if (db) db.close();
   db = null; sync = null; user = null;
@@ -308,6 +313,29 @@ export async function putAsset(blob, w, h) {
     await need().put('assets', { id, blob, mime: 'image/jpeg', w, h, uploaded: 0, at: Date.now() });
   }
   return id;
+}
+
+/**
+ * Geteilte Notiz als eigene übernehmen: neue Notiz (oberste Ebene) mit allen Seiten, Ebenen, Texten und Bildern. Lernstand
+ * und Korrekturen bleiben beim Original. Bilder zuerst: fehlt eines, wird nichts angelegt (Fehler).
+ */
+export async function copyShared(note, pages) {
+  const assets = new Map();
+  for (const id of new Set(pages.map((p) => p.bg).filter(Boolean))) {
+    const blob = await api.blob('asset_get', { id, note: note.id });
+    const img = await decodeImage(blob);
+    assets.set(id, await putAsset(blob, img.width, img.height));
+  }
+  const now = Date.now();
+  const n = await write('note', { id: uuid(), folder_id: null, title: cleanName(note.title, defaultTitle()), ...base(now) }, { touch: false });
+  if (!pages.length) await write('page', newPage(n.id, 1, 'lined', 'p', now), { touch: false });
+  for (const p of pages) {
+    const { learn, ...meta } = pageMeta(p);
+    const strokes = typeof p.strokes === 'string' ? p.strokes : '[]';
+    await write('page', { ...newPage(n.id, p.pos, p.paper, p.orient, now, p.size), bg: assets.get(p.bg) || null, strokes, bytes: strokes.length,
+      ...(Object.keys(meta).length ? { meta: JSON.stringify(meta) } : {}) }, { touch: false });
+  }
+  return n;
 }
 
 /** Sets or removes a page's background image (asset id from putAsset, or null). */
@@ -600,15 +628,41 @@ export async function emptyTrash() {
   for (const p of t.pages) await purge('page', p.row.id);
 }
 
+// Texte auf den Seiten (Blatt-Titel, Lesezeichen, gesetzte Texte des Gitarren-Werkzeugs), einmal gelesen und bis zur
+// nächsten Änderung an einer Seite behalten: [{note_id, id, pos, texts: [string]}]. Handschrift ist nicht dabei.
+let pageTexts = null;
+
+function readPageTexts() {
+  if (!pageTexts) {
+    const list = [];
+    pageTexts = need().filter('pages', (p) => {
+      if (p.purged || p.deleted_at || !p.meta) return false;
+      const m = pageMeta(p);
+      const texts = [m.title, m.label, ...cleanTexts(m.texts).filter((t) => t.k !== 'c').map((t) => t.t)].filter((t) => typeof t === 'string' && t);
+      if (texts.length) list.push({ note_id: p.note_id, id: p.id, pos: p.pos, texts: [...new Set(texts)] });
+      return false;
+    }).then(() => list.sort((a, b) => a.pos - b.pos));
+    pageTexts.catch(() => { pageTexts = null; });
+  }
+  return pageTexts;
+}
+
+/** Ordner nach Name, Notizen nach Titel und nach Text auf ihren Seiten. hits: noteId → {pageId, text} (erste Fundstelle). */
 export async function search(q) {
   const s = (q || '').trim().toLocaleLowerCase('de');
-  if (!s) return { folders: [], notes: [] };
-  const folders = (await listFolders()).filter((f) => f.name.toLocaleLowerCase('de').includes(s));
+  if (!s) return { folders: [], notes: [], hits: new Map() };
+  const has = (t) => t.toLocaleLowerCase('de').includes(s);
+  const folders = (await listFolders()).filter((f) => has(f.name));
+  const hits = new Map();
+  for (const p of await readPageTexts()) {
+    const text = hits.has(p.note_id) ? null : p.texts.find(has);
+    if (text) hits.set(p.note_id, { pageId: p.id, text });
+  }
   const map = await folderMap();
   const notes = (await need().all('notes'))
-    .filter((n) => !n.purged && !n.deleted_at && !folderGone(map, n.folder_id) && n.title.toLocaleLowerCase('de').includes(s))
+    .filter((n) => !n.purged && !n.deleted_at && !folderGone(map, n.folder_id) && (has(n.title) || hits.has(n.id)))
     .sort((a, b) => b.updated_at - a.updated_at);
-  return { folders, notes };
+  return { folders, notes, hits };
 }
 
 // ───────────────────────── thumbnails & shared cache (local only) ─────────────────────────

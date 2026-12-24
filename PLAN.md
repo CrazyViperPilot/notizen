@@ -207,3 +207,16 @@ Verbindlich: ARCHITEKTUR 16.4, 7.3 und Abschnitt 18. **Stand: P55–P59 erledigt
 | P57 | Gesamtsicherung einspielen, Sichern in Stücken, Datenstand-Kennung (`backend/backup.php`, `admin/backup.js`, `export/backup-format.js`) | Claude Code |
 | P58 | Entwürfe auf dem Gerät, Abgelehntes erneut versuchen, einzelne Blätter im Papierkorb, Konflikthinweis | Claude Code |
 | P59 | Hinweis auf neue Versionen, Meldungen, Doku, Release v34 | Claude Code |
+
+---
+
+# Runde 10 (Dez 2026): Sicherung von allein, Suche in Texten, Metronom, dunkle Oberfläche
+Verbindlich: ARCHITEKTUR 7.4, 16.5, 18.5. **Stand: P60–P64 erledigt.** Bewusst nicht gebaut: Transponieren, Setliste, frühere Fassungen.
+
+| Paket | Inhalt | Wer |
+|---|---|---|
+| P60 | Wöchentliche Sicherung auf dem Server mit Liste, Herunterladen und Einspielen im Admin-Bereich | Claude Code |
+| P61 | Suche in Blatt-Titeln, Lesezeichen und gesetzten Texten, öffnet das gefundene Blatt | Claude Code |
+| P62 | Metronom beim Mitspielen | Claude Code |
+| P63 | Dunkle Oberfläche mit Umschalter, Version im Konto | Claude Code |
+| P64 | Geteilte Notiz als eigene Kopie, Tests, Doku, Release v35 | Claude Code |

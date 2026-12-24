@@ -3,7 +3,7 @@
 // Views are modules with a mount function: mount(el, params, ctx) → unmount function (optional).
 //   #/              library.js  mountLibrary   {folderId: null}
 //   #/f/<id>        library.js  mountLibrary   {folderId}
-//   #/n/<id>        editor.js   mountEditor    {noteId}
+//   #/n/<id>[/p/<Seite>] editor.js mountEditor {noteId, pageId}
 //   #/trash         trash.js    mountTrash     {}
 //   #/shared        shared.js   mountShared    {}
 //   #/shared/n/<id> shared.js   mountSharedNote {noteId}
@@ -19,7 +19,7 @@ const LAST_USER = 'notizen:lastUser';
 const ROUTES = [
   [/^#?\/?$/, 'library', 'mountLibrary', () => ({ folderId: null })],
   [/^#\/f\/([0-9a-f-]{36})$/, 'library', 'mountLibrary', (m) => ({ folderId: m[1] })],
-  [/^#\/n\/([0-9a-f-]{36})$/, 'editor', 'mountEditor', (m) => ({ noteId: m[1] })],
+  [/^#\/n\/([0-9a-f-]{36})(?:\/p\/([0-9a-f-]{36}))?$/, 'editor', 'mountEditor', (m) => ({ noteId: m[1], pageId: m[2] || null })],
   [/^#\/trash$/, 'trash', 'mountTrash', () => ({})],
   [/^#\/shared$/, 'shared', 'mountShared', () => ({})],
   [/^#\/shared\/n\/([0-9a-f-]{36})$/, 'shared', 'mountSharedNote', (m) => ({ noteId: m[1] })],

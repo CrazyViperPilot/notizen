@@ -90,6 +90,7 @@ export async function openPageOverview({ model, noteId, currentPageId = null, ge
   document.addEventListener('keydown', onKey, true);
   if (typeof model.on === 'function') model.on('change', onChange);
   document.body.append(root);
+  window.addEventListener('hashchange', close);   // Zurück-Geste
   doneBtn.focus({ preventScroll: true });
 
   try {
@@ -113,6 +114,7 @@ export async function openPageOverview({ model, noteId, currentPageId = null, ge
     clearTimeout(reloadTimer);
     if (typeof model.off === 'function') model.off('change', onChange);
     document.removeEventListener('keydown', onKey, true);
+    window.removeEventListener('hashchange', close);
     root.remove();
     thumbs.clear();
     if (prevFocus && typeof prevFocus.focus === 'function') prevFocus.focus({ preventScroll: true });

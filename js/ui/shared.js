@@ -152,6 +152,7 @@ export async function mountSharedNote(el, { noteId }, ctx) {
   const title = h('h1', { className: 'shared-title', text: 'Notiz' });
   const counter = h('span', { className: 'shared-count muted', text: '' });
   const pdfBtn = h('button', { className: 'btn', type: 'button', text: 'PDF', disabled: true, onclick: exportPdf });
+  const copyBtn = h('button', { className: 'btn', type: 'button', text: 'Als eigene Kopie', title: 'Als eigene Notiz übernehmen', disabled: true, onclick: takeCopy });
   const hint = h('p', { className: 'shared-hint' });
   hint.hidden = true;
   const msg = h('div', { className: 'shared-message' });
@@ -181,6 +182,7 @@ export async function mountSharedNote(el, { noteId }, ctx) {
       badge,
       counter,
       reviewBtn,
+      copyBtn,
       pdfBtn),
     reviewBar,
     hint,
@@ -287,6 +289,7 @@ export async function mountSharedNote(el, { noteId }, ctx) {
     reviewBtn.hidden = !canReview;
     surface.setPages(viewPages());
     pdfBtn.disabled = false;
+    copyBtn.disabled = false;
     loadCorrections().then(() => {
       if (!alive) return;
       reviewBtn.hidden = !canReview;
@@ -307,7 +310,22 @@ export async function mountSharedNote(el, { noteId }, ctx) {
     msg.hidden = false;
     canvas.hidden = true;
     pdfBtn.disabled = true;
+    copyBtn.disabled = true;
     hint.hidden = true;
+  }
+
+  async function takeCopy() {
+    if (!note || copyBtn.disabled) return;
+    copyBtn.disabled = true;
+    try {
+      const n = await ctx.model.copyShared({ ...note, id: noteId }, pages);
+      toast('Als eigene Notiz übernommen', { type: 'ok', ms: 3500 });
+      if (alive) ctx.navigate('#/n/' + n.id);
+    } catch (e) {
+      toast(e instanceof ApiError && e.status === 0 ? 'Die Bilder dieser Notiz lassen sich nur online übernehmen.' : errorText(e), { type: 'error', ms: 5000 });
+    } finally {
+      if (alive && note) copyBtn.disabled = false;
+    }
   }
 
   async function exportPdf() {

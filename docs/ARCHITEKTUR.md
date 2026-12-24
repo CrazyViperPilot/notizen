@@ -34,10 +34,10 @@ iPad (Safari / Home-Bildschirm-App)                       phpexpert.de/notizen/ 
 (Repo-Wurzel)
   .github/workflows/  test.yml (Tests bei jedem Push) · deploy.yml (Tests + FTP-Upload bei Push auf main)
   .claude/agents/implementer.md
-  index.html            App (Hash-Router: #/ #/f/<folderId> #/n/<noteId> #/shared #/shared/n/<noteId> #/trash #/account)
+  index.html            App (Hash-Router: #/ #/f/<folderId> #/n/<noteId>[/p/<pageId>] #/shared #/shared/n/<noteId> #/trash #/account)
   admin.html            Admin-Bereich
   manifest.json  sw.js  icons/
-  .htaccess             CSP + Sicherheits-Header, sperrt backend/, migrations/, test/, docs/, config.php
+  .htaccess             CSP + Sicherheits-Header, sperrt backend/, backups/, migrations/, test/, docs/, config.php
   api.php               einziger PHP-Einstieg
   config.example.php    Vorlage; config.php wird vom Deploy erzeugt (nie im Repo)
   labor.html            Spielwiese ohne Konto
@@ -55,12 +55,15 @@ iPad (Safari / Home-Bildschirm-App)                       phpexpert.de/notizen/ 
     account.php         eigenes Konto
     admin.php           Admin-Routen
     backup.php          Gesamtsicherung und Wiederherstellung (18.1)
+    autobackup.php      wöchentliche Sicherung auf dem Server (18.5)
     util.php            Zeit, UUID-Prüfung, Admin-Protokoll
   migrations/001_init.sql … 007_guitar_papers.sql
+  backups/              nur auf dem Server: automatische Sicherungen (18.5), nie im Repo
   css/                  base.css (Grundlage) und je Ansicht eine Datei
   js/
     config.js           Konstanten (Version, Farben, Stärken, Papier, Seitenmaße)
     app.js              Einstieg index.html: Login-Zustand, Router, Verdrahtung
+    theme.js            helle/dunkle Oberfläche, läuft im <head> (kein Modul, 7.4)
     update.js           Hinweis „Neue Version verfügbar“ (7.3)
     labor.js            Einstieg labor.html
     api.js              fetch-Wrapper
@@ -74,6 +77,7 @@ iPad (Safari / Home-Bildschirm-App)                       phpexpert.de/notizen/ 
       dom.js            kleine DOM-Helfer (h(), Dialoge, Menü, Toast)
       login.js  library.js  editor.js  toolbar.js  pages.js  trash.js  account.js  status.js  thumbs.js  share.js  shared.js
       guitar-panel.js  rechnen-panel.js  layers-panel.js  export-dialog.js  present.js  fullscreen.js  color-slots.js
+      metronome.js      Metronom der Mitspielen-Leiste (16.5)
       ruler.js  geodreieck.js  compass.js  (je mit *-geom.js)
     import/importer.js  Fotos und PDFs als Hintergrundbilder
     export/             pdf.js  cover.js  save.js  backup.js  backup-format.js (Dateiformate, 18.1)
@@ -186,6 +190,8 @@ Ist `must_change_pw` gesetzt, sind nur `me`, `password` und `logout` erlaubt (40
 | `admin_tree` | GET | admin | `user` → `{folders, notes}` (alle, nicht gelöschte; ohne `strokes`) + Protokolleintrag `view_tree` |
 | `admin_pages` | GET | admin | `user`, `note` → `{note, pages}` + Protokolleintrag `view_note` |
 | `admin_log` | GET | admin | `before?` (id), `limit` → `{entries}` |
+| `admin_auto_backups` | GET | admin | → `{backups:[{name, at, bytes}], running, next, error}` (18.5) |
+| `admin_auto_backup_file` | GET | admin | `name` → JSON-Text der Sicherung als Datenstrom + Protokolleintrag `backup` |
 | `admin_backup_*`, `admin_restore_*`, `admin_renew_epoch` | GET/POST | admin | Sichern und Einspielen (18.1), Kennung erneuern (18.2) |
 
 Ausgegebene Benutzer (`user_public`): `{id, username, display_name, role, status, must_change_pw, created_at, last_login_at}`.
@@ -336,7 +342,7 @@ renameNote(id, title) · moveNote(id, folderId) · deleteNote(id) · restoreNote
 listPages(noteId) → Page[] (nach pos) · getPage(id) · addPage(noteId, afterPageId|null, {paper, orient}) → Page
 deletePage(id) · setPaper(id, paper, orient) · saveStrokes(pageId, strokesString)
 // Papierkorb, Suche
-listTrash() → {folders, notes, pages: [{row, note_title}]} · restorePage(id) · purge(kind, id) · emptyTrash() · search(q) → {folders, notes}
+listTrash() → {folders, notes, pages: [{row, note_title}]} · restorePage(id) · purge(kind, id) · emptyTrash() · search(q) → {folders, notes, hits: Map(noteId → {pageId, text})} · copyShared(note, pages) → Notiz
 syncStatus() → {state: 'idle'|'syncing'|'offline'|'auth'|'error', pending, lastSync, error?, failed?} · syncNow() · syncRetry() · listRejected()
 saveDraft(pageId, strokes, texts) · getDraft(pageId) · applyDraft(pageId) · keepConflict(id)   // 18.3
 ```
@@ -388,6 +394,15 @@ Beim Start ruft die App `navigator.storage.persist()` auf.
 
 Übernimmt ein neuer Service Worker eine offene App, zeigt `js/update.js` „Neue Version verfügbar“ mit „Neu laden“ (nie von selbst, nicht beim
 ersten Besuch, im Editor erst nach dem Schließen der Notiz). Beim Zurückkehren in die App wird höchstens stündlich nach einer neuen Version gesehen.
+
+### 7.4 Dunkle Oberfläche und Suche in Texten
+- `js/theme.js` setzt vor dem ersten Bild `data-theme="dark"` an `<html>` (`localStorage 'notizen:theme'`, je Gerät) und bietet `window.nzTheme`
+  (`isDark()`, `set(dunkel)`). Alle Farben der Oberfläche sind Variablen in `css/base.css`; Schrift auf Akzentflächen ist `--on-accent`. Neue
+  Ansichten verwenden nur diese Variablen. Papier, Miniaturen und was auf dem Papier liegt (Lineal, Abdeckungen) bleiben hell.
+- `model.search` liest `meta.title`, `meta.label` und `meta.texts` (ohne Art `c`) aller Seiten einmal per Cursor und behält sie bis zur nächsten
+  Änderung an einer Seite (`pageTexts`). Je Notiz zählt die erste Fundstelle; die Kachel öffnet `#/n/<Notiz>/p/<Seite>`.
+- `model.copyShared` holt zuerst alle Bilder der geteilten Notiz (`asset_get` mit `note`); fehlt eines, wird nichts angelegt. Danach entstehen
+  Notiz und Seiten mit neuen ids auf der obersten Ebene. Lernstand und Korrekturen bleiben beim Original.
 
 ## 8. Deploy
 
@@ -699,6 +714,13 @@ Für das Handy (Pixel 8a, Finger, ohne Stift) gebaut; ohne neue Datenstruktur.
   müssen zum Bearbeiten einmal neu gesetzt werden (alte Titel werden erkannt).
 - **Tests:** `test/js/texts.test.mjs`, E2E `test/e2e/guitar-text.e2e.mjs`.
 
+### 16.5 Metronom (`js/ui/metronome.js`)
+- Knopf „Metronom“ in der Mitspielen-Leiste. `createBeat` rechnet die Schläge (reine Logik, getestet), alle 25 ms werden die Klicks der
+  nächsten 120 ms in die Uhr des `AudioContext` gelegt; die Punkte leuchten zur selben Zeit. Nach einer Unterbrechung (Gerät schlief) geht
+  es mit dem nächsten Schlag weiter. Der `AudioContext` entsteht erst beim Antippen (Vorgabe von iOS) und endet mit „Fertig“.
+- Einstellung in `localStorage 'notizen:metronom'`. Auf iPhone und iPad ist der Klick bei Stummschaltung nicht zu hören, die Punkte laufen weiter.
+- **Tests:** `test/js/metronome.test.mjs`, E2E `extras.e2e.mjs`.
+
 ## 17. Schriftlich rechnen (Dez 2026)
 
 Lernhilfe für Klasse 5 und 6, ohne KI: die Aufgabe wird getippt (nicht erkannt), der Lösungsweg ist ausgerechnet.
@@ -770,5 +792,17 @@ Lernhilfe für Klasse 5 und 6, ohne KI: die Aufgabe wird getippt (nicht erkannt)
 `listTrash()` liefert auch `pages: [{row, note_title}]`: gelöschte Blätter mit Inhalt, deren Notiz noch da ist. `restorePage` setzt das Blatt
 an seine alte Stelle (`pos` bleibt). Leere Blätter erscheinen nicht.
 
-**Tests:** `test/php/backup_test.php`, `test/js/backup-format.test.mjs`, `test/js/sync.test.mjs`, `test/js/update.test.mjs`,
+### 18.5 Automatische Sicherung auf dem Server (`backend/autobackup.php`)
+- Einmal pro Woche, die letzten 4 Stände bleiben. **Ohne Cronjob:** Nach der Antwort auf `sync_pull` (und `admin_auto_backups`) arbeitet `api.php`
+  höchstens etwa 1,2 s daran weiter, bis die Datei fertig ist. `GET_LOCK` sorgt dafür, dass nur eine Anfrage arbeitet. Der Zwischenstand
+  steht in `settings.auto_backup`. Fällig ist sie auch, wenn gar keine da ist (neuer Webspace).
+- **Inhalt** wie 18.1 (`notizen-admin-backup` 2); „Einspielen“ benutzt denselben Weg wie eine Datei. Änderungen während des Laufs können je
+  nach Zeitpunkt enthalten sein oder nicht. Eine Notiz ohne ihren später angelegten Ordner landet beim Einspielen oben.
+- **Ablage:** `backups/sicherung-<Zeit>-<Zufall>.php` neben `backend/` (anders per `backup_dir` in config). Die Datei beginnt mit PHP-Code, der sofort
+  mit 403 endet (`__halt_compiler`), dahinter Stücke aus Länge und zlib. So bleibt der Inhalt auch ohne wirksames `.htaccess` geschützt.
+  Der Deploy löscht nichts auf dem Server, die Sicherungen überstehen ihn.
+- **Fehler:** Bricht derselbe Schritt fünfmal ab oder lässt sich nichts schreiben, endet der Lauf, der Admin-Bereich zeigt den Grund, und am
+  nächsten Tag beginnt ein neuer. Vorhandene Sicherungen bleiben. Der 30-Tage-Hinweis (18.1) gilt weiter, bis eine Datei heruntergeladen ist.
+
+**Tests:** `test/php/autobackup_test.php`, `test/php/backup_test.php`, `test/js/backup-format.test.mjs`, `test/js/sync.test.mjs`, `test/js/update.test.mjs`,
 E2E `backup.e2e.mjs`, `safety.e2e.mjs`.

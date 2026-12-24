@@ -184,6 +184,7 @@ export async function mountLibrary(el, params, ctx) {
     q: '',
     sort: prefs.sort === 'name' ? 'name' : 'modified',
     searching: false,
+    hits: new Map(),   // Suche: Fundstelle auf einer Seite je Notiz (model.search)
     folders: [],            // alle sichtbaren Ordner (model.listFolders)
     byId: new Map(),
   };
@@ -215,6 +216,15 @@ export async function mountLibrary(el, params, ctx) {
   const statusSlot = h('div', { className: 'status-slot' });
   const content = h('div', { className: 'content' });
   const tree = h('div', { className: 'tree' });
+  const themeBtn = h('button', { className: 'btn icon theme-btn', type: 'button', onclick: () => { window.nzTheme.set(!window.nzTheme.isDark()); renderTheme(); } });
+  const renderTheme = () => {
+    const dark = window.nzTheme.isDark();
+    const label = dark ? 'Helle Oberfläche' : 'Dunkle Oberfläche';
+    themeBtn.textContent = dark ? '☀️' : '🌙';
+    themeBtn.title = label;
+    themeBtn.setAttribute('aria-label', label);
+  };
+  renderTheme();
   const drawerBtn = h('button', { className: 'btn icon menu-btn', type: 'button', text: '☰', title: 'Ordner',
     'aria-label': 'Ordner anzeigen', onclick: () => root.classList.toggle('drawer-open') });
 
@@ -238,6 +248,7 @@ export async function mountLibrary(el, params, ctx) {
       h('button', { className: 'btn primary', type: 'button', text: '+ Notiz', onclick: newNote }),
       h('button', { className: 'btn', type: 'button', text: '+ Ordner', onclick: newFolder }),
       statusSlot,
+      themeBtn,
       h('button', { className: 'btn icon account', type: 'button', text: '👤', title: 'Konto', 'aria-label': 'Konto',
         onclick: () => ctx.navigate('#/account') })));
   const main = h('main', { className: 'main' }, bar, content);
@@ -283,6 +294,7 @@ export async function mountLibrary(el, params, ctx) {
       if (!alive || seq !== loadSeq) return;
       subFolders = r.folders;
       notes = r.notes;
+      st.hits = r.hits;
     } else {
       subFolders = folders.filter((f) => (f.parent_id || null) === st.folderId);
       const top = !st.folderId;
@@ -471,6 +483,7 @@ export async function mountLibrary(el, params, ctx) {
     } });
     const reuse = urlOf.get(note.id);
     if (reuse) img.src = reuse;
+    const hit = st.searching ? st.hits.get(note.id) : null;   // Text auf einer Seite gefunden: dort öffnen
     let slot = slots.get(note.id);
     if (!slot) { slot = { note, imgs: [] }; slots.set(note.id, slot); }
     slot.imgs.push(img);
@@ -481,11 +494,12 @@ export async function mountLibrary(el, params, ctx) {
       h('div', { className: 'meta' },
         h('div', { className: 'title', text: note.title }),
         h('div', { className: 'when', text: relTime(note.updated_at) }),
+        hit ? h('div', { className: 'hit', text: hit.text }) : null,
         st.searching ? h('div', { className: 'where', text: pathText(note.folder_id) }) : null));
     // Notiz in einem farbigen Ordner: schmaler Streifen in der Farbe des direkten Ordners (auch in Favoriten/Zuletzt).
     const folder = note.folder_id ? st.byId.get(note.folder_id) : null;
     applyFolderColor(tile, folder ? folder.color : null);
-    attachGestures(tile, (x, y) => openMenu({ x, y }, 'note', note), () => ctx.navigate('#/n/' + note.id));
+    attachGestures(tile, (x, y) => openMenu({ x, y }, 'note', note), () => ctx.navigate('#/n/' + note.id + (hit ? '/p/' + hit.pageId : '')));
     return tile;
   }
 

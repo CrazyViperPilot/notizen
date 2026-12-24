@@ -1,4 +1,4 @@
-# Notizen – PRD (Stand: v34, Dezember 2026)
+# Notizen – PRD (Stand: v35, Dezember 2026)
 
 Minimale Handschrift-Notiz-App für das iPad mit Apple Pencil, als Web-App (PWA) mit PHP/MySQL-Backend,
 Benutzerverwaltung und Admin-Bereich. Eigenes Repo `CrazyViperPilot/notizen`; ausgeliefert unter `phpexpert.de/notizen/`
@@ -19,7 +19,7 @@ Arbeitspakete: [`PLAN.md`](PLAN.md).
 - Vanilla JS ohne Build-Schritt, PHP ohne Framework, MySQL/MariaDB.
 
 ## 2. Nicht-Ziele (v1)
-- Keine Handschrifterkennung, keine Textsuche im Geschriebenen (Suche nur über Titel und Ordnernamen).
+- Keine Handschrifterkennung, keine Textsuche im Geschriebenen (die Suche findet Titel, Ordnernamen und gesetzte Texte, siehe 5).
 - Keine Tastatur-Textfelder. (Bilder/PDF-Import, Formen-Erkennung und Lasso kamen später dazu.)
 - Kein gemeinsames Bearbeiten derselben Notiz durch mehrere Benutzer; Teilen nur lesend, außer der Korrektur-Ebene (Abschnitt 7).
 - Keine Selbstregistrierung und kein „Passwort vergessen“ per E-Mail (der Admin setzt Passwörter zurück).
@@ -46,6 +46,7 @@ Das erste Admin-Konto kommt aus GitHub-Secrets (Abschnitt 9). Weitere Admins kan
 - **Offline:** Wer auf dem Gerät schon angemeldet war, kann die App ohne Netz öffnen und weiterschreiben.
   Ist die Sitzung inzwischen abgelaufen, bleibt alles lokal erhalten und wird nach der nächsten Anmeldung
   **desselben** Benutzers hochgeladen.
+- Unten in den Einstellungen des Kontos steht die **Version** der App mit Datum.
 
 ## 5. Bibliothek (Ordner und Notizen)
 - Startansicht: **Ordnerbaum** links (Seitenleiste im Querformat, ausklappbar im Hochformat), rechts der Inhalt des
@@ -54,7 +55,9 @@ Das erste Admin-Konto kommt aus GitHub-Secrets (Abschnitt 9). Weitere Admins kan
 - Aktionen für Ordner und Notizen: **Neu, Umbenennen, Verschieben** (Zielordner wählen), **Löschen** (in den Papierkorb), **Teilen**.
 - **Favoriten** (★, im Kachelmenü) und **Zuletzt geöffnet** (pro Gerät) oben in der Übersicht.
 - Sortierung: Ordner alphabetisch, Notizen nach „zuletzt geändert“ (umschaltbar auf alphabetisch).
-- **Suche** über Notiztitel und Ordnernamen.
+- **Suche** über Ordnernamen, Notiztitel, Blatt-Titel, Lesezeichen und auf Gitarrenblättern gesetzte Texte (Abschnitte, freier Text; keine
+  Akkordnamen). Ein Treffer auf einem Blatt zeigt die Fundstelle, Antippen öffnet genau dieses Blatt. Handschrift wird nicht durchsucht.
+- **Dunkle Oberfläche**: Knopf 🌙/☀️ in der Kopfzeile und Schalter im Konto, je Gerät. Das Papier bleibt hell, ebenso PDF und Druck.
 - **Papierkorb:** Gelöschte Ordner, Notizen und einzelne Blätter (mit Vorschau) bleiben 30 Tage wiederherstellbar und werden danach endgültig
   gelöscht. Ein gelöschter Ordner nimmt seinen Inhalt mit. Der Papierkorb lässt sich manuell leeren.
 - Bereich **„Mit mir geteilt“** unterhalb des eigenen Baums (Abschnitt 7).
@@ -141,6 +144,8 @@ Das erste Admin-Konto kommt aus GitHub-Secrets (Abschnitt 9). Weitere Admins kan
 - Papiere **Gitarrentabs** und **Akkorde**; Bundzahlen, Akkorde und Texte werden per Antippen gesetzt (auch mit dem Finger auf dem Handy).
 - **Texte** (Abschnittsnamen wie „Strophe 1“ oder „Refrain“, Akkordnamen, freier Text, Titel, Capo) lassen sich setzen, antippen, ändern,
   verschieben und löschen.
+- **Mitspielen** scrollt das Blatt langsam weiter. Dazu lässt sich ein **Metronom** einschalten: 40–220 Schläge pro Minute, Takt 2/4, 3/4, 4/4
+  oder 6/8, hörbar und sichtbar (Ton abschaltbar). Es läuft unabhängig vom Scrollen.
 
 ### 6.4 Speichern
 - **Automatisch**, ohne Speichern-Knopf. Lokal spätestens 1 s nach dem letzten Strich, auf dem Server
@@ -164,6 +169,8 @@ Das erste Admin-Konto kommt aus GitHub-Secrets (Abschnitt 9). Weitere Admins kan
 - Der Teilen-Dialog zeigt die anderen aktiven Benutzer mit Anzeigenamen, dazu die bestehenden Freigaben mit „Aufheben“.
 - Empfänger sehen unter **„Mit mir geteilt“** die Freigaben nach Besitzer gruppiert. Sie können lesen, blättern,
   zoomen und als PDF exportieren, aber nichts ändern.
+- **Als eigene Kopie**: Empfänger übernehmen eine geteilte Notiz mit allen Seiten und Bildern in die eigenen Notizen. Die Kopie ist
+  unabhängig, spätere Änderungen am Original kommen nicht nach.
 - Zuletzt geöffnete geteilte Notizen sind auch **offline lesbar** (Zwischenspeicher, kein Sync-Ziel).
 - Gelöschte oder nicht mehr geteilte Inhalte verschwinden beim Empfänger beim nächsten Online-Abruf.
 - **Abgabe und Korrektur**: Im Teilen-Dialog je Person „Korrigieren“ erlauben. Diese Person kann in der geteilten Ansicht
@@ -198,6 +205,8 @@ Das erste Admin-Konto kommt aus GitHub-Secrets (Abschnitt 9). Weitere Admins kan
   „Auf den Stand der Sicherung zurücksetzen“ (Neueres kommt in den Papierkorb). Fehlende Konten werden mit Einmal-Passwort angelegt.
 - Die Sicherung enthält auch Papierkorb, Angeheftetes, Speicherlimits, Freigaben und Korrekturen, aber keine Passwörter. Liegt die letzte
   mehr als 30 Tage zurück, erinnert der Admin-Bereich daran.
+- **Automatisch**: Der Server sichert einmal pro Woche von allein alle Konten und behält die letzten vier Stände. Im Admin-Bereich lassen sie
+  sich herunterladen und einspielen, Fehler stehen dort. Sie liegen beim selben Hoster und ersetzen keine Kopie an einem anderen Ort.
 - Wird die Datenbank beim Hoster zurückgespielt, laden die Geräte beim nächsten Abgleich hoch, was dem Server fehlt.
 
 ## 9. Betrieb
@@ -222,4 +231,4 @@ Das erste Admin-Konto kommt aus GitHub-Secrets (Abschnitt 9). Weitere Admins kan
 ## 11. Offene Punkte
 - Beim Umzug zu all-inkl: Datenbank anlegen, Zugangsdaten als Secrets hinterlegen, Gesamtsicherung einspielen, `memory_limit` prüfen.
   Der Code bleibt **PHP-7.4-kompatibel**.
-- Später denkbar: Pixel-Radierer, Kopie einer geteilten Notiz in die eigenen Notizen.
+- Später denkbar: Pixel-Radierer.
