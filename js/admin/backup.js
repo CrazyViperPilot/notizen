@@ -386,8 +386,54 @@ export function createBackup({ displayName, msg, showErr, showOnce, reload }) {
     lastEl.classList.toggle('warn-text', old);
   }
 
+  // ───── Automatische Sicherung auf dem Server (backend/autobackup.php) ─────
+
+  let autoEl = null;
+  let autoTimer = 0;
+
+  const autoDay = (b) => new Date(b.at).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const autoBlob = (b) => withProgress('Sicherung vom ' + autoDay(b), async (job) => {
+    job.show('Wird vom Server geladen …');
+    const blob = await api.blob('admin_auto_backup_file', { name: b.name });
+    job.check();
+    return blob;
+  });
+
+  const saveAuto = exclusive(async (b) => {
+    const blob = await autoBlob(b);
+    if (!blob) return;
+    const packed = await pack([blob]);
+    const ext = packed.type === 'application/gzip' ? '.json.gz' : '.json';
+    if (await saveFile(packed, `notizen-sicherung-${dayOf(new Date(b.at))}${ext}`)) showLast((await api.post('admin_backup_done', {})).last_backup_at);
+  });
+
+  const restoreAuto = exclusive(async (b) => {
+    const blob = await autoBlob(b);
+    if (blob) await runRestore(blob);
+  });
+
+  /** Liste holen; solange eine Sicherung läuft, alle 2 s neu (jede Abfrage bringt sie auch ein Stück weiter). */
+  async function showAuto() {
+    clearTimeout(autoTimer);
+    const el = autoEl;
+    let r;
+    try { r = await api.get('admin_auto_backups'); } catch (e) { if (el) el.replaceChildren(h('p', { className: 'error-text', text: msg(e) })); return; }
+    if (!el || !el.isConnected || el !== autoEl) return;
+    const list = arr(r.backups);
+    el.replaceChildren(
+      r.error ? h('p', { className: 'error-text', text: 'Die letzte automatische Sicherung hat nicht geklappt: ' + r.error }) : '',
+      r.running ? h('p', { className: 'hint', role: 'status', text: 'Eine Sicherung wird gerade erstellt …' }) : '',
+      ...list.map((b) => h('div', { className: 'auto-row' },
+        h('span', { className: 'auto-name', text: `${autoDay(b)} · ${formatBytes(b.bytes)}` }),
+        h('button', { className: 'btn', type: 'button', text: 'Herunterladen', 'aria-label': `Sicherung vom ${autoDay(b)} herunterladen`, onclick: () => saveAuto(b) }),
+        h('button', { className: 'btn', type: 'button', text: 'Einspielen …', 'aria-label': `Sicherung vom ${autoDay(b)} einspielen`, onclick: () => restoreAuto(b) }))));
+    if (r.running) autoTimer = setTimeout(showAuto, 2000);
+  }
+
   function panel() {
     const input = pickFile();
+    autoEl = h('div', { className: 'auto-list' });
+    setTimeout(showAuto, 0);
     lastEl = h('p', { className: 'backup-last', text: '' });
     return h('section', { className: 'notice backup', 'aria-label': 'Datensicherung' },
       lastEl,
@@ -396,7 +442,10 @@ export function createBackup({ displayName, msg, showErr, showOnce, reload }) {
         h('button', { className: 'btn', type: 'button', text: 'Gesamtsicherung einspielen …', onclick: () => input.click() }),
         h('button', { className: 'btn ghost', type: 'button', text: 'Geräte neu abgleichen', onclick: () => renew() }),
         input),
-      h('p', { className: 'hint', text: 'Enthält alle Konten mit Notizen, Bildern, Papierkorb, Freigaben und Korrekturen, aber keine Passwörter.' }));
+      h('p', { className: 'hint', text: 'Enthält alle Konten mit Notizen, Bildern, Papierkorb, Freigaben und Korrekturen, aber keine Passwörter.' }),
+      h('h3', { className: 'auto-title', text: 'Automatisch auf dem Server' }),
+      autoEl,
+      h('p', { className: 'hint', text: 'Jede Woche von allein, die letzten vier Stände bleiben. Sie liegen beim selben Hoster wie die Notizen. Lade deshalb ab und zu eine herunter und bewahre sie woanders auf.' }));
   }
 
   const downloadAll = exclusive(saveAll);

@@ -39,6 +39,7 @@ function test_config($adminPass = T_ADMIN_PASS)
         ],
         'base_path' => '/',
         'cookie_secure' => false,
+        'backup_dir' => sys_get_temp_dir() . '/nz-test-backups-' . getmypid(),
         'admin' => [
             'username' => T_ADMIN_USER,
             'password_hash' => password_hash($adminPass, PASSWORD_DEFAULT),
@@ -87,7 +88,7 @@ class Client
             else unset($this->cookies[$c['name']]);
         }
         // Binary responses (asset_get) carry raw bytes that json_encode cannot take; they are passed as they are.
-        if (!(is_array($json) && array_key_exists('__raw', $json))) $json = json_decode(json_encode($json), true); // like the wire format
+        if (!(is_array($json) && (array_key_exists('__raw', $json) || array_key_exists('__stream', $json)))) $json = json_decode(json_encode($json), true); // like the wire format
         if (isset($json['csrf'])) $this->csrf = $json['csrf'];
         return $this->last = ['status' => $status, 'json' => $json];
     }

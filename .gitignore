@@ -1,4 +1,5 @@
 # Vom Deploy erzeugt bzw. lokal angelegt
 config.php
+backups/
 node_modules/
 test-results/

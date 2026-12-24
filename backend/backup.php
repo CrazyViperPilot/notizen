@@ -33,13 +33,21 @@ function backup_list($name, $max)
     return array_values($v);
 }
 
-/** Alles zu einem Benutzer außer Strichen und Bilddaten; mit Papierkorb, ohne endgültig Gelöschtes. */
 function route_admin_backup_index($admin)
 {
     $uid = admin_query_user_id();
-    return tx(function () use ($admin, $uid) {
+    $out = backup_index($uid);
+    if ($out === null) fail(404, 'not_found', 'Benutzer nicht gefunden.');
+    admin_log($admin['id'], 'backup', $uid, 'username=' . $out['user']['username']);
+    return $out;
+}
+
+/** Alles zu einem Benutzer außer Strichen und Bilddaten; mit Papierkorb, ohne endgültig Gelöschtes. null = kein Benutzer. */
+function backup_index($uid)
+{
+    return tx(function () use ($uid) {
         $u = one('SELECT * FROM {users} WHERE id = ?', [$uid]);
-        if ($u === null) fail(404, 'not_found', 'Benutzer nicht gefunden.');
+        if ($u === null) return null;
         $out = ['user' => admin_user_out($u), 'folders' => [], 'notes' => [], 'pages' => [], 'assets' => [], 'shares' => [], 'corrections' => []];
         foreach (sync_kinds() as $kind => $k) {
             $cols = $kind === 'page' ? 'id, note_id, pos, paper, orient, size, bg, meta, bytes, conflict, created_at, updated_at, deleted_at, purged, rev, seq' : '*';
@@ -56,7 +64,6 @@ function route_admin_backup_index($admin)
         foreach (all('SELECT page_id, LENGTH(strokes) AS bytes FROM {corrections} WHERE owner_id = ?', [$uid]) as $c) {
             $out['corrections'][] = ['page_id' => $c['page_id'], 'bytes' => (int)$c['bytes']];
         }
-        admin_log($admin['id'], 'backup', $uid, 'username=' . $u['username']);
         return $out;
     });
 }

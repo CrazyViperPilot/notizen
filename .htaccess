@@ -14,7 +14,7 @@ Options -Indexes
 <IfModule mod_rewrite.c>
   RewriteEngine On
   RewriteRule ^config[^/]*\.php$ - [F,L]
-  RewriteRule ^(backend|migrations|test|docs|\.git|\.github|\.claude)(/|$) - [F,L]
+  RewriteRule ^(backend|backups|migrations|test|docs|\.git|\.github|\.claude)(/|$) - [F,L]
 </IfModule>
 
 <IfModule mod_headers.c>

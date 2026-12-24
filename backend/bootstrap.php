@@ -31,7 +31,7 @@ function set_config(array $c)
 }
 
 // Modules in a fixed order; later work packages add files, missing ones are skipped.
-foreach (['auth', 'account', 'sync', 'tree', 'share', 'assets', 'review', 'admin', 'backup'] as $m) {
+foreach (['auth', 'account', 'sync', 'tree', 'share', 'assets', 'review', 'admin', 'backup', 'autobackup'] as $m) {
     if (is_file(__DIR__ . '/' . $m . '.php')) require_once __DIR__ . '/' . $m . '.php';
 }
 
@@ -73,7 +73,7 @@ function dispatch()
             $result = call_user_func($route['handler'], $u);
         }
         // Binary responses (assets): api.php writes them raw, without the JSON envelope.
-        if (is_array($result) && array_key_exists('__raw', $result)) return [200, $result];
+        if (is_array($result) && (array_key_exists('__raw', $result) || array_key_exists('__stream', $result))) return [200, $result];
         return [200, ['ok' => true] + ($result ?: [])];
     } catch (HttpError $e) {
         return [$e->status, ['error' => ['code' => $e->errCode, 'message' => $e->getMessage()]]];

@@ -42,6 +42,26 @@ if (is_array($payload) && array_key_exists('__raw', $payload)) {
     header('Cache-Control: ' . $payload['__cache']);
     header('Content-Length: ' . strlen($payload['__raw']));
     echo $payload['__raw'];
+} elseif (is_array($payload) && array_key_exists('__stream', $payload)) {
+    // Long JSON text in pieces (backup file): never held in memory as a whole.
+    header('Content-Type: application/octet-stream');
+    @set_time_limit(0);
+    while (ob_get_level()) ob_end_clean();
+    $payload['__stream'](function ($text) { echo $text; flush(); });
 } else {
     json_out($status, $payload);
+}
+
+// Weekly backup: works a little after the answer to a sync request (backend/autobackup.php).
+if ($status === 200 && in_array(param('r'), ['sync_pull', 'admin_auto_backups'], true)) {
+    try {
+        if (auto_backup_due()) {
+            ignore_user_abort(true);
+            if (function_exists('fastcgi_finish_request')) fastcgi_finish_request();
+            else { while (ob_get_level()) ob_end_flush(); flush(); }
+            auto_backup_tick();
+        }
+    } catch (Throwable $e) {
+        error_log('notizen auto_backup: ' . $e->getMessage());
+    }
 }
