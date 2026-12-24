@@ -1,4 +1,4 @@
-# Notizen – Architektur (v0.1, Entwurf)
+# Notizen – Architektur (Stand: v34, Dezember 2026)
 
 Grundlage: [`../PRD.md`](../PRD.md). Die hier genannten Dateinamen, Funktionsnamen, Tabellen und API-Routen sind
 **verbindlich** für alle Arbeitspakete in [`../PLAN.md`](../PLAN.md). Abweichungen nur nach Rücksprache mit Opus, und
@@ -7,7 +7,7 @@ das Dokument wird dann angepasst.
 ## 1. Überblick
 
 ```
-iPad (Safari / Home-Bildschirm-App)                       phpexpert.de/notizen/ (dogado, Apache + PHP)
+iPad (Safari / Home-Bildschirm-App)                       phpexpert.de/notizen/ (Apache + PHP)
 ┌───────────────────────────────────────────┐            ┌──────────────────────────────────────┐
 │ index.html  ── Bibliothek, Editor, Konto   │  HTTPS     │ api.php  (Front-Controller, JSON)     │
 │ admin.html  ── Admin-Bereich (nur online)  │  gleiche   │ backend/*.php (Auth, Sync, Teilen, Admin) │
@@ -23,6 +23,7 @@ iPad (Safari / Home-Bildschirm-App)                       phpexpert.de/notizen/ 
   mit dem Server ab. Die UI wartet nie auf das Netz (Ausnahmen: Login, Teilen-Dialog, „Mit mir geteilt“, Admin).
 - **Gleiche Domain:** Oberfläche und API kommen von `phpexpert.de`. Damit funktioniert ein `HttpOnly`-Session-Cookie
   ohne CORS, und Safaris Tracking-Schutz greift nicht.
+- **Hoster:** heute dogado, Umzug zu all-inkl geplant; PHP und MySQL bleiben.
 - **Kein Build-Schritt:** ES-Module, direkt ausgeliefert. Keine externen Bibliotheken, Fonts oder CDNs.
 - **PHP 7.4-kompatibel** (kein `match`, keine benannten Argumente, kein Nullsafe-Operator, keine Union-Typen, keine
   `readonly`-Eigenschaften), Produktiv MySQL 8 (Port per Secret, z. B. 3307), lokal/CI MariaDB 10.6+ bzw. MySQL 8; also kompatibel zu beiden (kein `JSON`-Spaltentyp, keine CTEs nötig), InnoDB, `utf8mb4`.
@@ -39,45 +40,49 @@ iPad (Safari / Home-Bildschirm-App)                       phpexpert.de/notizen/ 
   .htaccess             CSP + Sicherheits-Header, sperrt backend/, migrations/, test/, docs/, config.php
   api.php               einziger PHP-Einstieg
   config.example.php    Vorlage; config.php wird vom Deploy erzeugt (nie im Repo)
+  labor.html            Spielwiese ohne Konto
   backend/
     bootstrap.php       lädt config, setzt Header, Fehlerbehandlung, Migration/Erst-Admin
     http.php            JSON-Ein-/Ausgabe, Fehler
     db.php              PDO, Tabellenpräfix, Transaktionen
     migrate.php         Migrationen + Erst-Admin aus config
     auth.php            Passwörter, Sitzungen, CSRF, Login-Bremse
-    sync.php            Sync-Protokoll (Push/Pull, Konflikte, Papierkorb-Bereinigung, Quota)
+    sync.php            Sync-Protokoll (Push/Pull, Konflikte, Papierkorb-Bereinigung, Quota, Datenstand-Kennung)
+    assets.php          Hintergrundbilder
     tree.php            Lesezugriff auf Bäume/Seiten fremder Benutzer (Teilen + Admin)
     share.php           Freigaben
+    review.php          Korrekturen
     account.php         eigenes Konto
     admin.php           Admin-Routen
+    backup.php          Gesamtsicherung und Wiederherstellung (18.1)
     util.php            Zeit, UUID-Prüfung, Admin-Protokoll
-  migrations/001_init.sql …
-  css/app.css  css/admin.css
+  migrations/001_init.sql … 007_guitar_papers.sql
+  css/                  base.css (Grundlage) und je Ansicht eine Datei
   js/
-    config.js           Konstanten (Farben, Stärken, Papier, Seitenmaße)
+    config.js           Konstanten (Version, Farben, Stärken, Papier, Seitenmaße)
     app.js              Einstieg index.html: Login-Zustand, Router, Verdrahtung
+    update.js           Hinweis „Neue Version verfügbar“ (7.3)
+    labor.js            Einstieg labor.html
     api.js              fetch-Wrapper
     db.js               IndexedDB-Schicht
     model.js            Datenoperationen der App (einzige Schreibstelle für lokale Daten)
     sync.js             Sync-Engine
-    ink/
-      codec.js          Strich-Format (de)serialisieren
-      stroke.js         Glättung + Umriss-Polygon (geteilt von Canvas und PDF)
-      paper.js          Papiergeometrie (geteilt von Canvas und PDF)
-      render.js         Zeichnen auf Canvas (Seite, Strich, Papier)
-      surface.js        Editor-Fläche: Viewport (Pan/Zoom), Eingabe, Seiten-Virtualisierung, Undo
-    ui/
-      dom.js            kleine DOM-Helfer (h(), Dialog-Basis, Toast)
-      login.js  library.js  tree.js  editor.js  toolbar.js  dialogs.js  share.js  shared.js  trash.js  account.js  status.js
-    export/
-      pdf.js            Vektor-PDF-Writer
-      backup.js         .notizen Export/Import
-    admin/
-      admin.js          Einstieg admin.html
+    ink/                Zeichenfläche und reine Logik ohne DOM
+      codec.js  stroke.js  paper.js  render.js  surface.js  layers.js  shapes.js  leitner.js
+      glyphs.js  texts.js  guitar.js  tab-import.js  gitarre-vorlage.js  rechnen.js  rechnen-vorlage.js
+    ui/                 Ansichten, Panels, Dialoge
+      dom.js            kleine DOM-Helfer (h(), Dialoge, Menü, Toast)
+      login.js  library.js  editor.js  toolbar.js  pages.js  trash.js  account.js  status.js  thumbs.js  share.js  shared.js
+      guitar-panel.js  rechnen-panel.js  layers-panel.js  export-dialog.js  present.js  fullscreen.js  color-slots.js
+      ruler.js  geodreieck.js  compass.js  (je mit *-geom.js)
+    import/importer.js  Fotos und PDFs als Hintergrundbilder
+    export/             pdf.js  cover.js  save.js  backup.js  backup-format.js (Dateiformate, 18.1)
+    admin/              admin.js (Einstieg admin.html)  backup.js (Sichern und Einspielen)
+    vendor/pdfjs/       pdf.js, nur für den PDF-Import
   test/
     php/run.php         PHP-Tests gegen eine MariaDB (Tabellenpräfix test_)
-    js/*.test.mjs       node --test (codec, stroke, paper, pdf, sync-Logik)
-    e2e/*.mjs           Playwright gegen php -S + MariaDB
+    js/*.test.mjs       node --test
+    e2e/*.e2e.mjs       Playwright gegen php -S + MariaDB
   docs/ARCHITEKTUR.md
   PRD.md  PLAN.md  README.md
 ```
@@ -106,7 +111,7 @@ iPad (Safari / Home-Bildschirm-App)                       phpexpert.de/notizen/ 
 | `pages` | `id` CHAR(36) PK, `user_id`, `note_id` CHAR(36), `pos` DOUBLE, `paper` ENUM('blank','lined','grid','dotted','vocab'), `orient` ENUM('p','l'), `strokes` MEDIUMTEXT, `bytes` INT, `conflict` TINYINT, `created_at`, `updated_at`, `deleted_at`, `purged`, `rev`, `seq`; Index (`user_id`,`seq`), (`note_id`) |
 | `shares` | `id` PK, `owner_id`, `target_id`, `kind` ENUM('folder','note'), `item_id` CHAR(36), `created_at`; UNIQUE (`owner_id`,`target_id`,`kind`,`item_id`), Index `target_id` |
 | `admin_log` | `id` PK, `admin_id`, `action` VARCHAR(40), `target_user_id` NULL, `details` VARCHAR(500), `at` BIGINT |
-| `settings` | `k` VARCHAR(64) PK, `v` TEXT (`schema_version`, `admin_fp`) |
+| `settings` | `k` VARCHAR(64) PK, `v` TEXT (`schema_version`, `admin_fp`, `epoch` 18.2, `last_backup_at` 18.1) |
 
 Fremdschlüssel mit `ON DELETE CASCADE` von `sessions`, `folders`, `notes`, `pages`, `shares` auf `users`.
 Benutzer löschen = eine `DELETE`-Anweisung. `folders.parent_id` und `notes.folder_id` haben **keinen**
@@ -126,17 +131,18 @@ JSON-Array von Strichen. Der Server prüft nur: gültiges JSON-Array, höchstens
 - `codec.js` exportiert `encodeStrokes(strokes) → string` und `decodeStrokes(string) → Stroke[]`, wobei
   `Stroke = {id, type:'p'|'h'|'b', color, width, pts: Int32Array /* x,y,p,x,y,p… absolut */}`.
 
-### 3.4 IndexedDB (`notizen-u<userId>`, Version 1)
+### 3.4 IndexedDB (`notizen-u<userId>`, Version 2)
 | Store | Schlüssel | Indizes | Inhalt |
 |---|---|---|---|
-| `folders` | `id` | `parent_id`, `dirty` | wie Server-Zeile + `dirty` (0/1) |
+| `folders` | `id` | `parent_id`, `dirty` | wie Server-Zeile + `dirty` (0/1/2), `lrev`, `error` |
 | `notes` | `id` | `folder_id`, `dirty` | wie Server-Zeile + `dirty` |
-| `pages` | `id` | `note_id`, `dirty` | wie Server-Zeile + `dirty` (`strokes` als String) |
-| `meta` | `k` | – | `cursor` (letzte gesehene seq), `settings`, `lastSync` |
+| `pages` | `id` | `note_id`, `dirty`, `need` | wie Server-Zeile + `dirty`; `strokes` als String oder `null` (noch nicht geladen), `need = 1` = Striche fehlen oder sind veraltet |
+| `meta` | `k` | – | `cursor` (letzte gesehene seq), `epoch`, `owner` (18.2), `draft:<Seite>` (18.3) |
 | `thumbs` | `note_id` | – | `{note_id, page_rev, blob}` (wird nicht synchronisiert) |
+| `assets` | `id` | `uploaded` | Hintergrundbilder (10.1) |
 | `shared` | `key` | – | Zwischenspeicher für geteilte Bäume/Seiten (nur lesen) |
 
-`dirty = 1` heißt, dass die Zeile lokal geändert und noch nicht vom Server bestätigt ist. `rev` ist immer die zuletzt vom
+`dirty = 1` heißt, dass die Zeile lokal geändert und noch nicht vom Server bestätigt ist, `dirty = 2`, dass der Server sie abgelehnt hat (18.3). `rev` ist immer die zuletzt vom
 Server bestätigte Version (neue Zeilen: `rev = 0`).
 
 `localStorage`: `notizen:lastUser` = `{id, username, display_name, role}` (für Offline-Start), `notizen:prefs` (zuletzt
@@ -154,14 +160,14 @@ Ist `must_change_pw` gesetzt, sind nur `me`, `password` und `logout` erlaubt (40
 
 | Route | Methode | Recht | Ein → Aus |
 |---|---|---|---|
-| `ping` | GET | – | → `{php, mysql, schema}` |
+| `ping` | GET | – | → `{schema}` (Versionen von PHP und MySQL werden nicht verraten) |
 | `login` | POST | – | `{username, password}` → setzt Cookie, `{user, csrf}`; 401 `bad_credentials`, 429 `too_many_attempts`, 403 `locked` |
 | `logout` | POST | user | → löscht Sitzung + Cookie |
 | `me` | GET | user | → `{user, csrf}` |
 | `password` | POST | user | `{old, new}` → `{ok}`; beendet alle **anderen** Sitzungen; bei `must_change_pw` ist `old` nicht nötig |
 | `logout_all` | POST | user | → beendet alle Sitzungen inkl. der eigenen |
 | `account` | GET | user | → `{user, used_bytes, quota_bytes, admins_can_read: true}` |
-| `sync_pull` | GET | user | `since`, `limit` → `{items, cursor, more, reset}` (5.3), Seiten **ohne** `strokes` |
+| `sync_pull` | GET | user | `since`, `limit`, `epoch?` → `{items, cursor, more, reset, restored?, epoch, owner}` (5.3, 18.2), Seiten **ohne** `strokes` |
 | `sync_pages` | POST | user | `{ids}` (max. 100) → `{pages}` eigene Seiten **mit** `strokes`; höchstens ~4 MB pro Antwort, fehlende IDs erneut anfragen |
 | `sync_push` | POST | user | `{changes}` → `{results, cursor}` (5.2) |
 | `directory` | GET | user | → `{users:[{id, display_name}]}` aktive Benutzer außer einem selbst |
@@ -170,8 +176,8 @@ Ist `must_change_pw` gesetzt, sind nur `me`, `password` und `logout` erlaubt (40
 | `unshare` | POST | user | `{share_id}` → `{ok}` |
 | `shared_tree` | GET | user | → `{owners:[{owner:{id,display_name}, folders:[…], notes:[…]}]}` freigegebene Ordner inkl. aller Unterordner/Notizen + einzeln freigegebene Notizen; ohne `strokes` |
 | `shared_pages` | GET | user | `note` → `{note, pages}` mit `strokes`; 404 ohne Lesezugriff |
-| `admin_users` | GET | admin | → `{users:[{…, notes_count, sessions_count}]}` |
-| `admin_user_create` | POST | admin | `{username, display_name, role, quota_mb, password?}` → `{user, temp_password}` |
+| `admin_users` | GET | admin | → `{users:[{…, notes_count, sessions_count}], last_backup_at}` |
+| `admin_user_create` | POST | admin | `{username, display_name, role, quota_mb, password?, id?}` → `{user, temp_password}` (`id` = alte Nummer beim Einspielen, nur wenn frei) |
 | `admin_user_update` | POST | admin | `{id, display_name?, role?, quota_mb?}` → `{user}` |
 | `admin_user_reset` | POST | admin | `{id}` → `{temp_password}` |
 | `admin_user_lock` | POST | admin | `{id, locked}` → `{user}` |
@@ -180,6 +186,7 @@ Ist `must_change_pw` gesetzt, sind nur `me`, `password` und `logout` erlaubt (40
 | `admin_tree` | GET | admin | `user` → `{folders, notes}` (alle, nicht gelöschte; ohne `strokes`) + Protokolleintrag `view_tree` |
 | `admin_pages` | GET | admin | `user`, `note` → `{note, pages}` + Protokolleintrag `view_note` |
 | `admin_log` | GET | admin | `before?` (id), `limit` → `{entries}` |
+| `admin_backup_*`, `admin_restore_*`, `admin_renew_epoch` | GET/POST | admin | Sichern und Einspielen (18.1), Kennung erneuern (18.2) |
 
 Ausgegebene Benutzer (`user_public`): `{id, username, display_name, role, status, must_change_pw, created_at, last_login_at}`.
 
@@ -219,7 +226,7 @@ Bei `ok` und `conflict` enthält `row` den aktuellen Serverstand. Seiten-`row` e
 Konfliktkopien und Kaskaden (Endgültig löschen) kommen beim nächsten Pull.
 Der Client übernimmt `row` und setzt `dirty = 0`, **außer** die lokale Zeile wurde seit dem Absenden erneut geändert.
 Das erkennt er an einem lokalen Zähler `lrev`, den jede lokale Änderung erhöht: Dann bleibt `dirty = 1`, und nur `rev` wird aktualisiert.
-Bei `rejected` behält der Client die Zeile (`dirty = 2` = „hängt“) und zeigt einen Fehler im Status.
+Bei `rejected` behält der Client die Zeile (`dirty = 2`), versucht sie später erneut und nennt den Grund (18.3).
 
 ### 5.3 Pull (`sync_pull`)
 `GET api.php?r=sync_pull&since=<cursor>&limit=200` → alle eigenen Zeilen mit `seq > since`, nach `seq` sortiert,
@@ -230,6 +237,7 @@ Striche per `sync_pages` nur für Seiten, deren `rev` neuer ist als die lokale (
 - `row.purged = 1` → lokal endgültig entfernen (inkl. `thumbs`).
 - `reset = true`, wenn `since < users.purge_floor`: Der Client holt alles neu (`since = 0`) und entfernt danach
   lokale Zeilen mit `dirty = 0`, die nicht mehr geliefert wurden.
+- `restored = true`: Der Datenstand des Servers ist ein anderer (zurückgespielte Datenbank) → voller Abgleich ohne Verlust (18.2).
 
 ### 5.4 Ablauf im Client (`sync.js`)
 - Auslöser: App-Start, `online`-Ereignis, Rückkehr in den Vordergrund, alle 60 s, und 3 s nach einer lokalen
@@ -328,8 +336,9 @@ renameNote(id, title) · moveNote(id, folderId) · deleteNote(id) · restoreNote
 listPages(noteId) → Page[] (nach pos) · getPage(id) · addPage(noteId, afterPageId|null, {paper, orient}) → Page
 deletePage(id) · setPaper(id, paper, orient) · saveStrokes(pageId, strokesString)
 // Papierkorb, Suche
-listTrash() → {folders, notes} · purge(kind, id) · emptyTrash() · search(q) → {folders, notes}
-syncStatus() → {state: 'idle'|'syncing'|'offline'|'auth'|'error', pending, lastSync, error?} · syncNow()
+listTrash() → {folders, notes, pages: [{row, note_title}]} · restorePage(id) · purge(kind, id) · emptyTrash() · search(q) → {folders, notes}
+syncStatus() → {state: 'idle'|'syncing'|'offline'|'auth'|'error', pending, lastSync, error?, failed?} · syncNow() · syncRetry() · listRejected()
+saveDraft(pageId, strokes, texts) · getDraft(pageId) · applyDraft(pageId) · keepConflict(id)   // 18.3
 ```
 
 **`js/ink/stroke.js`**: `Smoother` (Streaming-Glättung, live und final identisch), `smoothPoints(raw) → Int32Array`,
@@ -376,6 +385,9 @@ Ereignisse (EventTarget): 'strokes' {pageId, strokes /* String */} · 'pagechang
 `sw.js`, Cache `notizen-v<N>` (`CACHE_NAME`), löscht beim Aktivieren nur Caches mit Präfix `notizen-`. Die App-Shell
 (HTML, CSS, JS, Icons, Manifest) ist cache-first mit Hintergrund-Aktualisierung. `api.php` und `admin.html` gehen nie in den Cache.
 Beim Start ruft die App `navigator.storage.persist()` auf.
+
+Übernimmt ein neuer Service Worker eine offene App, zeigt `js/update.js` „Neue Version verfügbar“ mit „Neu laden“ (nie von selbst, nicht beim
+ersten Besuch, im Editor erst nach dem Schließen der Notiz). Beim Zurückkehren in die App wird höchstens stündlich nach einer neuen Version gesehen.
 
 ## 8. Deploy
 
@@ -500,11 +512,8 @@ Angelehnt an deutsche Schulhefte; alle Maße in `config.js` (`LINEATUR`), damit 
 ### 11.5 Datensicherung
 - App (Konto-Seite): „Backup herunterladen“ (`backup.exportAll` → Datei `notizen-backup-JJJJ-MM-TT.notizen`) und „Backup einspielen“
   (`backup.importBackup`, landet im Ordner „Import <Datum>“).
-- Admin: Routen `admin_export_user` GET `user` → `{user, folders, notes, pages (mit strokes), assets: [{id, mime, w, h, bytes}]}`
-  (alles nicht endgültig gelöschte) und `admin_asset` GET `user`, `id` → Binär (wie asset_get). Beide Admin-only, Protokoll `backup`.
-- Admin-Bereich: Knopf „Gesamtsicherung herunterladen“ → Datei `notizen-sicherung-JJJJ-MM-TT.json.gz` (gzip, wenn verfügbar):
-  `{format: 'notizen-admin-backup', version: 1, exported_at, users: [{user, backup: {format: 'notizen-backup', version: 2, folders, notes,
-  pages, assets: [{id, mime, w, h, data: base64}]}}]}`. Jedes `backup`-Objekt ist für sich in der App einspielbar (Hinweis im Admin-Bereich).
+- Admin: `admin_asset` GET `user`, `id` → Binär (wie asset_get). Sichern und Einspielen: Abschnitt 18.1.
+- Admin-Bereich: „Gesamtsicherung herunterladen“ → Datei `notizen-sicherung-JJJJ-MM-TT.json.gz` (gzip, wenn verfügbar), Format siehe 18.1.
 
 ### 11.6 Tests im Repo und CI
 - `test/e2e/*.e2e.mjs` (node:test + playwright): Login, Ordner/Notiz, Pencil-Striche + Neuladen, Offline + Sync zwischen zwei Kontexten,
@@ -664,7 +673,7 @@ Für das Handy (Pixel 8a, Finger, ohne Stift) gebaut; ohne neue Datenstruktur.
   meldet `'tap'` `{pageId, x, y, page}`. `addStrokes(pageId, strokes)` (aktive Ebene, ein Undo-Schritt), `setMarker({pageId, rect})`
   (blaue Cursor-Markierung), `ensureVisible(pageId, rect, margin)`, `scrollBy(dy)` (Auto-Scroll).
 - **Oberfläche:** Werkzeug „Gitarre“ (Taste M) öffnet `js/ui/guitar-panel.js` unten: Reiter Tabs (0–15, x h p / \ b ~, Taktstrich,
-  Lücke, Saitenwahl, ← →, weiter → oder ↓), Akkorde (24 Griffe, „Griffbild“ oder „Nur Name“), Text (Titel/Klein); ⌫ = Rückgängig mit
+  Lücke, Saitenwahl, ← →, weiter → oder ↓), Akkorde (24 Griffe, „Griffbild“ oder „Nur Name“), Text (16.4); ⌫ = Rückgängig mit
   Cursor zurück. Einstellungen in `localStorage 'notizen:gitarre'`. „▶ Spielen“ bzw. Seitenmenü „Mitspielen“: Leiste mit Pause, Tempo
   (`'notizen:mitspielen'`), Seitenanfang; die Ansicht scrollt langsam. Solange gespielt wird oder das Panel offen ist, hält
   `navigator.wakeLock` den Bildschirm an.
@@ -677,6 +686,18 @@ Für das Handy (Pixel 8a, Finger, ohne Stift) gebaut; ohne neue Datenstruktur.
 - **Vorlage:** Konto → Vorlagen → „Musik › Gitarre anlegen“ (`js/ink/gitarre-vorlage.js`): Ordner „Musik“ (vorhandener oben wird
   benutzt), Notiz „Gitarre“ mit einer Tab-Seite (Jingle Bells Teil 1, Happy Birthday) und einer Akkord-Seite (E, Em, A, Am, C, G, D, Dm).
 - **Tests:** `test/js/guitar.test.mjs`, `test/php/sync_test.php` (`test_sync_guitar_papers`), E2E `test/e2e/guitar.e2e.mjs` (Pixel 7).
+
+### 16.4 Gesetzte Texte als Objekte (`js/ink/texts.js`, `meta.texts`)
+- Text bleibt ein Bild aus gewöhnlichen Strichen. Zusätzlich merkt sich die Seite je Text `{i, t: Text, k: Art, c: Schrifthöhe, n: [Strich-ids]}`
+  (`k`: `s` Abschnitt, `c` Akkordname, `f` frei, `t` Titel). Ein Eintrag gilt nur, solange seine Striche vollständig sind und noch wie der
+  Text aussehen (verschoben und gleichmäßig vergrößert zählt); sonst bleiben gewöhnliche Striche übrig. Striche gehen beim Platzlimit vor.
+- **Bedienung:** Reiter „Text“: Antippen wählt einen Text als Ganzes → im Eingabefeld ändern, ziehen (das ausgewählte), „Löschen“.
+  Abschnittsnamen (Intro, Strophe n, Refrain …) rasten links über dem getippten System ein; „Strophe“ zählt über die Blätter eines Liedes weiter.
+  „Capo …“ steht unter dem Titel. Der Titel kommt aus denselben Einträgen, `meta.title` folgt beim Rückgängig.
+- **Ein Verlauf:** ⌫ im Panel und ↶ in der Leiste sind dasselbe; der Cursor springt mit zurück.
+- Kopieren, Einfügen, Duplizieren und die Ausgabe in PDF, Vorschau und Teilen brauchen keinen Sonderfall. Texte von vor v34 sind Striche und
+  müssen zum Bearbeiten einmal neu gesetzt werden (alte Titel werden erkannt).
+- **Tests:** `test/js/texts.test.mjs`, E2E `test/e2e/guitar-text.e2e.mjs`.
 
 ## 17. Schriftlich rechnen (Dez 2026)
 
@@ -707,3 +728,46 @@ Lernhilfe für Klasse 5 und 6, ohne KI: die Aufgabe wird getippt (nicht erkannt)
   „Schriftlich rechnen“ mit drei Seiten „Rechenkästchen mit Rand“ (Übungsaufgaben Klasse 5, Klasse 6, leere Seite).
 - **Tests:** `test/js/rechnen.test.mjs` (Einlesen, Beispiele, je 150 Zufallsaufgaben pro Rechenart und Klasse gegen BigInt, keine
   doppelt belegten Kästchen, Breite), E2E `test/e2e/rechnen.e2e.mjs` (Pixel 7).
+
+## 18. Datensicherheit: Sichern, Wiederherstellen, nichts verlieren (Dez 2026)
+
+### 18.1 Gesamtsicherung und Wiederherstellung (`backend/backup.php`, `js/admin/backup.js`, `js/export/backup-format.js`)
+- **Ein Format** für App und Admin, beschrieben am Kopf von `backup-format.js`: `notizen-backup` (ein Benutzer, Version 3) und
+  `notizen-admin-backup` (alle, Version 2; je Benutzer `{user, backup, shares, corrections}`). Ältere Versionen bleiben lesbar.
+- **Enthalten:** Ordner, Notizen, Seiten mit Strichen und `meta`, Bilder, Papierkorb, Anheftung, Zeiten, Rolle, Speicherlimit,
+  Freigaben, Korrekturen. **Nicht enthalten:** Passwörter (auch keine Hashes), Sitzungen, Protokoll, endgültig Gelöschtes.
+- **Sichern:** `admin_backup_index` (alles außer Strichen) → `admin_backup_pages` (Striche in Stücken, ~4 MB je Antwort) →
+  `admin_asset` → `admin_backup_done` (Zeitpunkt in `settings.last_backup_at`; nach 30 Tagen erinnert der Admin-Bereich). Scheitert ein
+  Benutzer, laufen die anderen weiter, und die Meldung nennt ihn; der Zeitpunkt wird dann nicht gesetzt.
+- **Einspielen:** Der Browser liest die Datei und schickt sie in Stücken, damit kleine PHP-Grenzen reichen. Reihenfolge:
+  `admin_restore_plan` (Vorschau je Benutzer) → fehlende Konten mit `admin_user_create` und der alten `id` → `admin_restore_asset` →
+  `admin_restore_items` (Ordner, Notizen, Seiten) → `admin_restore_finish` → `admin_restore_links` (Freigaben, Korrekturen, zuletzt).
+  - `mode add`: Vorhandenes bleibt unverändert, Fehlendes kommt dazu. `mode reset`: Vorhandenes bekommt den Stand der Sicherung, was
+    nicht in ihr steht, kommt in den Papierkorb. Zweimal einspielen ändert nichts.
+  - Geschrieben wird nur in das gewählte Konto; eine id, die einem anderen gehört, bleibt unberührt. Das Speicherlimit bremst nicht.
+  - Neue Konten bekommen ein Einmal-Passwort. Mit der alten `id` passt die lokale Datenbank der Geräte (`notizen-u<id>`) weiter.
+
+### 18.2 Datenstand-Kennung (zurückgespielte Datenbank)
+- `settings.epoch` ist eine Zufallskennung des Datenstands. `sync_pull` bekommt `epoch` mit und antwortet immer mit `epoch` und `owner`.
+- Weicht die Kennung ab oder ist der `cursor` des Geräts größer als `users.seq` (Datenbank älter als das Gerät), antwortet der Server mit
+  `restored: true`. Das Gerät vergleicht dann **alles** (`mergeRestored`): Neueres vom Gerät wird hochgeladen, ebenso alles, was der Server
+  nicht mehr kennt, samt Bildern. Der Cursor wird erst am Ende gespeichert; ein Abbruch beginnt von vorn.
+- „Geräte neu abgleichen“ (`admin_renew_epoch`) löst das von Hand aus, z. B. nach dem Zurückspielen eines Datenbank-Backups beim Hoster.
+- Clients ohne `epoch` (vor v34) verhalten sich wie bisher. Beim gewöhnlichen `reset` (5.3) wird nichts erneut hochgeladen.
+- Nebenwirkung: Endgültig Gelöschtes kann zurückkommen, wenn ein Gerät es noch hat. Lieber etwas zu viel als etwas verloren.
+
+### 18.3 Entwürfe, Abgelehntes, Konflikte
+- **Entwürfe:** Striche auf einer Seite, deren Inhalt noch nicht geladen ist, liegen als `meta 'draft:<Seite>'` in der IndexedDB
+  (`saveDraft`, `getDraft`, `applyDraft`) und werden mit den Strichen vom Server vereint, sobald diese da sind, auch nach einem Neustart.
+- **Veraltete Striche:** Solange `need = 1` ist, bleibt `rev` die Version der vorhandenen Striche. Wer darauf weiterschreibt, bekommt einen
+  Konflikt mit beiden Fassungen, statt die neuere zu überschreiben.
+- **Abgelehnt** (`dirty = 2`): erneuter Versuch beim App-Start, nach endgültigem Löschen, von Hand und alle 15 Minuten (dabei ohne Fehler,
+  die Warten nicht behebt, siehe `HOPELESS` in `sync.js`). Das Statussymbol zeigt „!“; Antippen nennt Element und Grund.
+- **Konfliktseite** (`conflict = 1`): Leiste im Editor mit „Ansehen“, „Beide behalten“ (`keepConflict`) und „Diese löschen“.
+
+### 18.4 Einzelne Blätter im Papierkorb
+`listTrash()` liefert auch `pages: [{row, note_title}]`: gelöschte Blätter mit Inhalt, deren Notiz noch da ist. `restorePage` setzt das Blatt
+an seine alte Stelle (`pos` bleibt). Leere Blätter erscheinen nicht.
+
+**Tests:** `test/php/backup_test.php`, `test/js/backup-format.test.mjs`, `test/js/sync.test.mjs`, `test/js/update.test.mjs`,
+E2E `backup.e2e.mjs`, `safety.e2e.mjs`.

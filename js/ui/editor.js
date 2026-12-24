@@ -830,7 +830,7 @@ export async function mountEditor(el, { noteId }, ctx) {
 
   async function openOverview() {
     let mod;
-    try { mod = await import('./pages.js'); } catch (e) { console.warn(e); toast('Seitenübersicht kommt bald'); return; }
+    try { mod = await import('./pages.js'); } catch (e) { console.warn(e); toast('Die Seitenübersicht konnte nicht geladen werden. Bitte Verbindung prüfen.', { type: 'error' }); return; }
     await settle();
     await mod.openPageOverview({
       model, noteId, currentPageId: surface.currentPageId(),
@@ -938,7 +938,7 @@ export async function mountEditor(el, { noteId }, ctx) {
       [pdf, save, exp] = await Promise.all([import('../export/pdf.js'), import('../export/save.js'), import('./export-dialog.js')]);
     } catch (e) {
       console.warn(e);
-      toast('PDF-Export kommt bald');
+      toast('Der PDF-Export konnte nicht geladen werden. Bitte Verbindung prüfen.', { type: 'error' });
       return;
     }
     try {
@@ -1024,5 +1024,6 @@ export async function mountEditor(el, { noteId }, ctx) {
     toolbar.destroy();
     surface.destroy();
     el.replaceChildren();
+    return Promise.all([...saves]);  // fertig, wenn alles gespeichert ist
   };
 }

@@ -622,7 +622,7 @@ export async function mountLibrary(el, params, ctx) {
 
   async function share(kind, item) {
     const fn = shareFn || (await loadShare());
-    if (!fn) { toast('Teilen kommt bald'); return; }
+    if (!fn) { toast('Teilen konnte nicht geladen werden. Bitte Verbindung prüfen.', { type: 'error' }); return; }
     try {
       await fn(kind, item.id, kind === 'folder' ? item.name : item.title, ctx);
     } catch (e) { fail(e); }

@@ -5,7 +5,7 @@ Verbindlich: [`PRD.md`](PRD.md) und [`docs/ARCHITEKTUR.md`](docs/ARCHITEKTUR.md)
 Die übrigen Pakete setzt der Implementer (Haiku, Effort *high*) um, jeweils mit einem Auftrag, der Dateien und Schnittstellen nennt.
 Opus prüft jedes Haiku-Paket (Review + Tests), bevor das nächste darauf aufbaut.
 
-Status: **P1–P13 umgesetzt und live unter https://phpexpert.de/notizen/. Offen: P5-Abnahme auf dem iPad, P14 (E2E-Suite, Review, Feinschliff).**
+Status: **P1–P59 umgesetzt und live unter https://phpexpert.de/notizen/ (Stand v34). Offen: Abnahme am iPad mit Pencil.**
 
 ## Reihenfolge und Abhängigkeiten
 
@@ -194,3 +194,16 @@ Verbindlich: ARCHITEKTUR Abschnitt 17. **Stand: P53, P54 erledigt.**
 |---|---|---|
 | P53 | Rechenkern (`ink/rechnen.js`: + − · : mit Lösungsweg), Werkzeug „Rechnen“ mit Tastenfeld und Schritt-für-Schritt-Ansicht, Vorlage „Mathe › Schriftlich rechnen“, Tests, Release v24 | Claude Code |
 | P54 | Aufgabe auf dem Blatt antippen wählt sie aus (`meta.rechnen`, auch für die Vorlage); Lösungsweg zur gewählten Aufgabe, Release v25 | Claude Code |
+
+---
+
+# Runde 9 (Dez 2026): Review umgesetzt
+Verbindlich: ARCHITEKTUR 16.4, 7.3 und Abschnitt 18. **Stand: P55–P59 erledigt.**
+
+| Paket | Inhalt | Wer |
+|---|---|---|
+| P55 | Gitarre: ein gemeinsamer Verlauf, abgeschnittene Texte, fehlende Zeichen, Titel beim Duplizieren | Claude Code |
+| P56 | Gitarre: gesetzte Texte auswählen, ändern, ziehen, löschen; Abschnittsnamen, Capo (`ink/texts.js`) | Claude Code |
+| P57 | Gesamtsicherung einspielen, Sichern in Stücken, Datenstand-Kennung (`backend/backup.php`, `admin/backup.js`, `export/backup-format.js`) | Claude Code |
+| P58 | Entwürfe auf dem Gerät, Abgelehntes erneut versuchen, einzelne Blätter im Papierkorb, Konflikthinweis | Claude Code |
+| P59 | Hinweis auf neue Versionen, Meldungen, Doku, Release v34 | Claude Code |

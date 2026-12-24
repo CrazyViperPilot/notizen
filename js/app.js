@@ -13,6 +13,7 @@
 import * as model from './model.js';
 import { api, ApiError } from './api.js';
 import { h, toast, dialog } from './ui/dom.js';
+import { checkOnReturn, updateBar, watchUpdate } from './update.js';
 
 const LAST_USER = 'notizen:lastUser';
 const ROUTES = [
@@ -30,6 +31,8 @@ let user = null;
 let unmount = null;
 let routeSeq = 0;
 let loginOpen = null;
+let closing = null;     // Promise des zuletzt geschlossenen Editors: letzte Striche sind gespeichert
+let updateHint = null;  // Leiste „Neue Version verfügbar“
 
 const ctx = {
   get user() { return user; },
@@ -127,7 +130,8 @@ async function logout() {
     if (!(e instanceof ApiError && e.status === 401)) logoutFailed = true;
   }
   const id = user.id;
-  if (unmount) { try { unmount(); } catch { /* ignore */ } unmount = null; }
+  closeView();
+  await closing;
   if (choice === 'wipe') await model.wipe(id); else await model.close();
   user = null;
   writeLastUser(null);
@@ -140,6 +144,21 @@ async function logout() {
   ctx.navigate('#/');
 }
 
+function closeView() {
+  if (unmount) { try { closing = unmount(); } catch (e) { console.error(e); } unmount = null; }
+}
+
+/** Eine neue Version läuft erst nach dem Neuladen. Vorher ist alles gespeichert. */
+function offerUpdate() {
+  updateHint = updateBar(async () => {
+    closeView();
+    await closing;
+    location.reload();
+  });
+  updateHint.hidden = /^#\/n\//.test(location.hash);
+  document.body.append(updateHint);
+}
+
 async function route() {
   if (!user) return;
   const seq = ++routeSeq;
@@ -150,7 +169,8 @@ async function route() {
     if (m) { target = { mod, fn, params: params(m) }; break; }
   }
   if (!target) { ctx.navigate('#/'); return; }
-  if (unmount) { try { unmount(); } catch (e) { console.error(e); } unmount = null; }
+  closeView();
+  if (updateHint) updateHint.hidden = target.mod === 'editor';
   root.replaceChildren();
   const el = h('div', { className: 'view view-' + target.mod });
   root.append(el);
@@ -163,7 +183,7 @@ async function route() {
   } catch (e) {
     console.error(e);
     el.replaceChildren(h('div', { style: { padding: '24px' } },
-      h('h2', { text: 'Diese Ansicht ist noch nicht verfügbar.' }),
+      h('h2', { text: 'Diese Ansicht konnte nicht geladen werden.' }),
       h('p', { className: 'muted', text: String(e && e.message ? e.message : e) }),
       h('button', { className: 'btn', text: 'Zur Übersicht', onclick: () => ctx.navigate('#/') })));
   }
@@ -172,6 +192,7 @@ async function route() {
 async function boot() {
   window.addEventListener('notizen:unauthorized', () => { if (user && !loginOpen) reauth(); });
   window.addEventListener('hashchange', route);
+  if ('serviceWorker' in navigator) watchUpdate(navigator.serviceWorker, offerUpdate);
   model.on('sync', (s) => { if (s.state === 'auth' && user && !loginOpen) reauth(); });
 
   const last = readLastUser();
@@ -186,7 +207,7 @@ async function boot() {
     route();
   }
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
-    navigator.serviceWorker.register('sw.js').catch(() => {});
+    navigator.serviceWorker.register('sw.js').then((r) => checkOnReturn(r)).catch(() => {});
   }
 }
 

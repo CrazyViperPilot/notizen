@@ -323,7 +323,7 @@ export async function mountSharedNote(el, { noteId }, ctx) {
         save = await import('../export/save.js');
         exp = await import('./export-dialog.js');
       } catch {
-        toast('PDF-Export kommt bald');
+        toast('Der PDF-Export konnte nicht geladen werden. Bitte Verbindung prüfen.', { type: 'error' });
         return;
       }
       try {

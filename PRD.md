@@ -1,4 +1,4 @@
-# Notizen – PRD (v0.1, Entwurf)
+# Notizen – PRD (Stand: v34, Dezember 2026)
 
 Minimale Handschrift-Notiz-App für das iPad mit Apple Pencil, als Web-App (PWA) mit PHP/MySQL-Backend,
 Benutzerverwaltung und Admin-Bereich. Eigenes Repo `CrazyViperPilot/notizen`; ausgeliefert unter `phpexpert.de/notizen/`
@@ -55,10 +55,12 @@ Das erste Admin-Konto kommt aus GitHub-Secrets (Abschnitt 9). Weitere Admins kan
 - **Favoriten** (★, im Kachelmenü) und **Zuletzt geöffnet** (pro Gerät) oben in der Übersicht.
 - Sortierung: Ordner alphabetisch, Notizen nach „zuletzt geändert“ (umschaltbar auf alphabetisch).
 - **Suche** über Notiztitel und Ordnernamen.
-- **Papierkorb:** Gelöschte Ordner und Notizen bleiben 30 Tage wiederherstellbar und werden danach endgültig
+- **Papierkorb:** Gelöschte Ordner, Notizen und einzelne Blätter (mit Vorschau) bleiben 30 Tage wiederherstellbar und werden danach endgültig
   gelöscht. Ein gelöschter Ordner nimmt seinen Inhalt mit. Der Papierkorb lässt sich manuell leeren.
 - Bereich **„Mit mir geteilt“** unterhalb des eigenen Baums (Abschnitt 7).
 - Ein **Statussymbol** oben zeigt: abgeglichen ✓ / wird abgeglichen / offline (n Änderungen ausstehend) / Fehler.
+  Nimmt der Server etwas nicht an (z. B. Speicher voll), zeigt es „!“. Antippen nennt Notiz und Grund und bietet „Erneut versuchen“ an.
+- Gibt es eine **neue Version** der App, erscheint außerhalb des Editors ein Hinweis mit „Neu laden“. Von selbst lädt die App nie neu.
 
 ## 6. Editor
 ### 6.1 Seiten und Papier
@@ -135,10 +137,16 @@ Das erste Admin-Konto kommt aus GitHub-Secrets (Abschnitt 9). Weitere Admins kan
 - **Format ändern** fragt bei beschriebenen Seiten, ob der Inhalt mitskaliert werden soll.
 - **Fächerfarben**: Ordner farbig markieren (8 Farben); Notizen zeigen die Farbe ihres Ordners.
 
+### 6.3c Gitarre
+- Papiere **Gitarrentabs** und **Akkorde**; Bundzahlen, Akkorde und Texte werden per Antippen gesetzt (auch mit dem Finger auf dem Handy).
+- **Texte** (Abschnittsnamen wie „Strophe 1“ oder „Refrain“, Akkordnamen, freier Text, Titel, Capo) lassen sich setzen, antippen, ändern,
+  verschieben und löschen.
+
 ### 6.4 Speichern
 - **Automatisch**, ohne Speichern-Knopf. Lokal spätestens 1 s nach dem letzten Strich, auf dem Server
   (falls online) spätestens nach ein paar Sekunden.
-- Schließen, App-Wechsel oder Akku leer dürfen höchstens den gerade gezeichneten Strich kosten.
+- Schließen, App-Wechsel oder Akku leer dürfen höchstens den gerade gezeichneten Strich kosten. Das gilt auch für Seiten, deren Inhalt noch lädt.
+- Wurde eine Seite **auf zwei Geräten gleichzeitig** geändert, bleiben beide Fassungen, und ein Hinweis im Editor fragt, ob beide bleiben sollen.
 
 ### 6.5 Export
 - **PDF-Export** einer Notiz: Vektor-PDF im Format der Seiten mit Papierhintergrund, über das Teilen-Menü von iPadOS
@@ -186,6 +194,11 @@ Das erste Admin-Konto kommt aus GitHub-Secrets (Abschnitt 9). Weitere Admins kan
 
 ## 8b. Datensicherung
 - Konto: „Backup herunterladen“ / „Backup einspielen“ (Datei `.notizen`). Admin: Gesamtsicherung aller Benutzer und Sicherung einzelner Benutzer.
+- **Gesamtsicherung einspielen** (Admin): Datei wählen, Vorschau je Benutzer (neu, geändert, unverändert), dann „Fehlendes ergänzen“ oder
+  „Auf den Stand der Sicherung zurücksetzen“ (Neueres kommt in den Papierkorb). Fehlende Konten werden mit Einmal-Passwort angelegt.
+- Die Sicherung enthält auch Papierkorb, Angeheftetes, Speicherlimits, Freigaben und Korrekturen, aber keine Passwörter. Liegt die letzte
+  mehr als 30 Tage zurück, erinnert der Admin-Bereich daran.
+- Wird die Datenbank beim Hoster zurückgespielt, laden die Geräte beim nächsten Abgleich hoch, was dem Server fehlt.
 
 ## 9. Betrieb
 - Deploy per GitHub Actions (FTP) aus diesem Repo nach `phpexpert.de/notizen/` (eigener FTP-Zugang, Login startet im Web-Ordner /notizen).
@@ -194,7 +207,8 @@ Das erste Admin-Konto kommt aus GitHub-Secrets (Abschnitt 9). Weitere Admins kan
   nächste Deploy das Passwort dieses Admins zurück. Das ist der Notfallzugang, falls man sich ausgesperrt hat.
 - Die Datenbank-Tabellen legt die App beim ersten Aufruf nach einem Deploy selbst an bzw. aktualisiert sie (Migrationen).
 - Die Startseite des Repos `games` bekommt eine Karte „Notizen“, die auf `https://phpexpert.de/notizen/` verlinkt.
-- **Datensicherung** des Servers: über die Backup-Funktion des Hosters (MySQL). Zusätzlich hat jeder Benutzer den Backup-Export.
+- **Hoster:** heute dogado, Umzug zu all-inkl geplant; PHP und MySQL bleiben.
+- **Datensicherung** des Servers: Backup-Funktion des Hosters (MySQL) und Gesamtsicherung (8b). Zusätzlich hat jeder Benutzer den Backup-Export.
 
 ## 10. Qualitätsziele
 - Schreiben fühlt sich auch auf einer Seite mit 2.000 Strichen flüssig an (60 fps beim Zeichnen, sichtbare Verzögerung unter ca. 30 ms auf iPad Air M1 oder neuer).
@@ -206,7 +220,6 @@ Das erste Admin-Konto kommt aus GitHub-Secrets (Abschnitt 9). Weitere Admins kan
 - Benutzer sehen niemals Daten anderer Benutzer, außer über ausdrückliche Freigaben. Das ist durch Tests abgesichert.
 
 ## 11. Offene Punkte
-- PHP- und MySQL-Version auf dem dogado-Webspace sind unbekannt. Der Code bleibt **PHP-7.4-kompatibel**, ein
-  Ping-Endpunkt meldet die Versionen nach dem ersten Deploy.
-- Die MySQL-Datenbank muss bei dogado angelegt und die Zugangsdaten als Secrets hinterlegt werden (Betreiber).
-- Später denkbar: Pixel-Radierer, Lasso/Verschieben, Kopie einer geteilten Notiz in die eigenen Notizen, Seiten umsortieren.
+- Beim Umzug zu all-inkl: Datenbank anlegen, Zugangsdaten als Secrets hinterlegen, Gesamtsicherung einspielen, `memory_limit` prüfen.
+  Der Code bleibt **PHP-7.4-kompatibel**.
+- Später denkbar: Pixel-Radierer, Kopie einer geteilten Notiz in die eigenen Notizen.

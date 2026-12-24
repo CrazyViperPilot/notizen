@@ -10,6 +10,8 @@ import {
 const model = (page, fn, arg) => page.evaluate(`(async () => { const m = await import(${JSON.stringify(MODEL_URL)}); return (${fn})(m, ${JSON.stringify(arg ?? null)}); })()`);
 const ink = (id) => JSON.stringify([{ i: id, t: 'p', c: 0, w: 1, s: 1, p: [100, 100, 128, 50, 0, 0, 50, 10, 0] }]);
 
+const shot = (page, name) => (process.env.E2E_SHOTS ? page.screenshot({ path: `${process.env.E2E_SHOTS}/${name}.png` }) : null);
+
 async function open(browser, user, prepare = null) {
   const d = await newDevice(browser);
   await loginApi(d.page, user.username, user.password);
@@ -69,6 +71,7 @@ test('Entwurf auf ungeladener Seite, Papierkorb für Blätter, Konflikthinweis',
     assert.equal(await row.count(), 1);
     assert.match(await row.textContent(), /Heft/);
     await row.locator('img').waitFor();
+    await shot(A.page, 'papierkorb');
     await row.getByRole('button', { name: 'Wiederherstellen' }).click();
     await until(async () => (await row.count()) === 0, { what: 'Papierkorb leer' });
     const back = await localPages(A.page, note);
@@ -92,6 +95,8 @@ test('Entwurf auf ungeladener Seite, Papierkorb für Blätter, Konflikthinweis',
     const bar = A.page.locator('.ed-conflict');
     await bar.filter({ hasText: 'gleichzeitig geändert' }).waitFor();
     await bar.getByRole('button', { name: 'Ansehen' }).click();
+    await bar.getByRole('button', { name: 'Beide behalten' }).waitFor();
+    await shot(A.page, 'konflikt');
     await bar.getByRole('button', { name: 'Beide behalten' }).click();
     await bar.waitFor({ state: 'hidden' });
     assert.deepEqual((await localPages(A.page, note)).map((p) => p.conflict), [0, 0]);
@@ -144,6 +149,39 @@ test('Speicher voll: Änderung bleibt, wird erklärt und später hochgeladen', {
     await until(async () => (await failed()) === 0, { what: 'nach dem Löschen hochgeladen' });
     await waitSync(A.page);
     assertNoErrors(A.errors.filter((e) => !/507/.test(e)));
+  } finally {
+    await browser.close();
+  }
+});
+
+test('Neue Version: Hinweis erst außerhalb des Editors, Neuladen verliert keinen Strich', { timeout: 100000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const admin = await newDevice(browser);
+    const user = await createUser(admin.page, 'neu');
+    // Der Service Worker läuft nur unter HTTPS: hier ein Platzhalter, der die Übernahme meldet
+    const A = await open(browser, user, (d) => d.context.addInitScript(() => {
+      const sw = Object.assign(new EventTarget(), { controller: {} });
+      Object.defineProperty(navigator, 'serviceWorker', { configurable: true, get: () => sw });
+    }));
+    const note = await newNote(A.page, 'Offen', '[]');
+    await gotoHash(A.page, '#/n/' + note);
+    await A.page.locator('.nz-page').first().waitFor();
+    await A.page.evaluate(() => navigator.serviceWorker.dispatchEvent(new Event('controllerchange')));
+    const bar = A.page.locator('.nz-update');
+    await bar.waitFor({ state: 'attached' });
+    assert.equal(await bar.isVisible(), false, 'stört beim Schreiben nicht');
+    await pen(A.page, segment(300, 600, 1500, 600));
+    await gotoHash(A.page, '#/');
+    await bar.waitFor();
+    await shot(A.page, 'update');
+    await A.page.evaluate(() => { window.alt = true; });
+    await bar.getByRole('button', { name: 'Neu laden' }).click();
+    await A.page.waitForFunction(() => !window.alt);
+    await waitApp(A.page);
+    assert.equal(await bar.count(), 0);
+    assert.equal((await strokesOf(A.page, note)).length, 1);
+    assertNoErrors(A.errors);
   } finally {
     await browser.close();
   }

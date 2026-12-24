@@ -18,6 +18,7 @@ Ergebnis: **keine offenen kritischen Punkte.** Umgesetzte Maßnahmen und bewusst
 | Secrets & CI/CD | DB-Zugang und Admin-Hash nur in der vom Deploy erzeugten `config.php` (nie im Repo); `admin.fp` nutzt PBKDF2-SHA256 (`600000` Iterationen, Salt `notizen-admin-fp:<user>`); Workflows laufen mit minimalen Rechten (`permissions: { contents: read }`); Deploy warnt bei `FTP_PROTOCOL=ftp` oder `FTP_SECURITY=loose` | `auth_test.php` |
 | Abmelden | „Abmelden und Daten löschen“ entfernt IndexedDB + `notizen:recent` und schickt `Clear-Site-Data: "cache"` (auch beim Admin-Logout); bei Offline-Abmeldung warnt ein Fehler-Toast, dass die Server-Sitzung nicht beendet werden konnte | `auth_test.php` |
 | Admin | Letzter aktiver Admin nicht sperr-/lösch-/herabstufbar; Einsicht in Notizen, Sicherungen und alle Kontoaktionen werden protokolliert; `display_name` wird im `admin_log` um `,` und `=` bereinigt | `admin_test.php` |
+| Wiederherstellung | `admin_restore_*` nur für Admins, mit CSRF und Protokoll; alle Felder laufen durch dieselbe Prüfung wie im Abgleich; geschrieben wird nur ins gewählte Konto, fremde ids bleiben unberührt; die Sicherung enthält keine Passwörter oder Hashes, neue Konten bekommen Einmal-Passwörter | `backup_test.php` |
 
 ## Bewusst akzeptiert (Restrisiken)
 - **Admins können alle Notizen lesen** (Anforderung). Die App weist im Konto darauf hin; jeder Zugriff steht im Protokoll.
@@ -26,5 +27,5 @@ Ergebnis: **keine offenen kritischen Punkte.** Umgesetzte Maßnahmen und bewusst
 - **Kein HSTS-Header**: Er würde für die ganze Domain phpexpert.de gelten (auch die Spiele); die App selbst läuft nur per HTTPS
   (Cookie `__Secure-notizen_sid`, `Secure`).
 - **Keine Zwei-Faktor-Anmeldung** – für eine Familien-App mit wenigen Konten verhältnismäßig.
-- **Server-Backups** liegen beim Hoster; zusätzlich gibt es die Gesamtsicherung im Admin-Bereich (Datei enthält alle Notizen →
+- **Server-Backups** liegen beim Hoster; zusätzlich gibt es die Gesamtsicherung im Admin-Bereich (die Datei ist nicht verschlüsselt und enthält alle Notizen →
   sicher aufbewahren).

@@ -84,6 +84,11 @@ body {
 .nz-toast.error { background: var(--danger); }
 .nz-toast.ok { background: var(--ok); }
 
+.nz-update { position: fixed; left: 50%; bottom: calc(16px + var(--safe-bottom)); transform: translateX(-50%); z-index: 90;
+  display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 16px; white-space: nowrap; background: var(--panel); border: 1px solid var(--line);
+  border-radius: var(--radius); box-shadow: var(--shadow-lg); }
+.nz-update[hidden] { display: none; }
+
 /* Listen / Menüs */
 .nz-menu { position: fixed; z-index: 150; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
   box-shadow: var(--shadow-lg); padding: 6px; min-width: 200px; }

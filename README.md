@@ -3,7 +3,7 @@
 Minimale Handschrift-Notizen für das iPad mit Apple Pencil: Web-App (PWA) mit PHP/MySQL-Backend,
 Benutzerverwaltung und Admin-Bereich. Ordner und Unterordner, Seiten in DIN A4, A5 oder A3 mit vielen Papiersorten, Lineal, offline schreiben mit Sync,
 nur lesend teilen, PDF-Export (mit Titelblatt, auch PDF/A) und Backup. Für Gitarre: Papier für Tabs und Akkorde, Bundzahlen und
-Akkorde per Antippen setzen (auch mit dem Finger auf dem Handy), Mitspielen mit Auto-Scroll. Für Mathe (Klasse 5/6): schriftlich
+Akkorde per Antippen setzen (auch mit dem Finger auf dem Handy), Strophennamen und Texte setzen und bearbeiten, Mitspielen mit Auto-Scroll. Für Mathe (Klasse 5/6): schriftlich
 addieren, subtrahieren, multiplizieren und dividieren – Aufgabe eintippen, aufs Blatt schreiben, Lösungsweg Schritt für Schritt.
 
 - **App:** https://phpexpert.de/notizen/ (auf dem iPad in Safari öffnen → Teilen → „Zum Home-Bildschirm“)
@@ -33,7 +33,14 @@ Jeder Push auf `main` testet (PHP 7.4/8.3 gegen MySQL 8, Node) und lädt per FTP
 | `NOTIZEN_DB_HOST`, `NOTIZEN_DB_PORT`, `NOTIZEN_DB_NAME`, `NOTIZEN_DB_USER`, `NOTIZEN_DB_PASSWORD` | MySQL-Zugang |
 | `NOTIZEN_ADMIN_USER`, `NOTIZEN_ADMIN_PASSWORD` | Erst-Admin. Ein **geändertes** Passwort-Secret setzt beim nächsten Deploy das Admin-Passwort zurück (Notfallzugang). |
 
-Release der Oberfläche: `CACHE_NAME` in `sw.js` erhöhen, damit installierte Apps die neue Version laden.
+Release der Oberfläche: `CACHE_NAME` in `sw.js` und `APP_VERSION` in `js/config.js` erhöhen, damit installierte Apps die neue Version laden.
+
+## Sichern und Wiederherstellen
+
+Admin-Bereich → „Gesamtsicherung herunterladen“ sichert alle Benutzer in eine Datei (ohne Passwörter, unverschlüsselt: sicher aufbewahren).
+„Gesamtsicherung einspielen“ zeigt erst eine Vorschau und ergänzt dann Fehlendes oder setzt auf den Stand der Datei zurück.
+Neu angelegte Konten bekommen ein Einmal-Passwort. Für einen Umzug: neuen Webspace mit leerer Datenbank deployen, als Admin anmelden, einspielen.
+Wurde stattdessen beim Hoster ein Datenbank-Backup zurückgespielt: danach „Geräte neu abgleichen“ antippen.
 
 ## Lokal entwickeln und testen
 ```sh
