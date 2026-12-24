@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mergePulled, applyPushResult, toChange } from '../../js/sync.js';
+import { mergePulled, mergeRestored, applyPushResult, toChange } from '../../js/sync.js';
 
 const page = (o = {}) => ({ id: 'p1', note_id: 'n1', pos: 1, paper: 'lined', orient: 'p', rev: 1, seq: 5, purged: 0, deleted_at: null, ...o });
 
@@ -101,4 +101,20 @@ test('folders are pushed parents first', () => {
   const all = [{ id: 'c', parent_id: 'b' }, { id: 'a', parent_id: null }, { id: 'b', parent_id: 'a' }, { id: 'x', parent_id: 'gone' }];
   const order = sortFoldersParentsFirst([all[0], all[2], all[1]], all).map((f) => f.id);
   assert.deepEqual(order, ['a', 'b', 'c']);
+});
+
+test('restored server: newer local content is pushed again, older is replaced', () => {
+  const local = page({ strokes: '[1,2]', dirty: 0, need: 0, rev: 5, updated_at: 200, lrev: 3 });
+  const a = mergeRestored('page', local, page({ rev: 2, seq: 4, updated_at: 100, bytes: 3 }));
+  assert.deepEqual([a.row.dirty, a.row.rev, a.row.strokes, a.row.lrev], [1, 2, '[1,2]', 3]);
+  // gleiche rev, aber anderer Inhalt vom Server: neu laden
+  const b = mergeRestored('page', local, page({ rev: 5, updated_at: 300, bytes: 9 }));
+  assert.deepEqual([b.row.dirty, b.row.need], [0, 1]);
+  // unverändert: nicht neu laden
+  assert.equal(mergeRestored('page', local, page({ rev: 1, updated_at: 200, bytes: 5 })).row.need, 0);
+  // Striche nie geladen: nichts Leeres hochladen
+  assert.equal(mergeRestored('page', page({ strokes: null, need: 1, updated_at: 900 }), page({ updated_at: 100 })).row.dirty, 0);
+  assert.equal(mergeRestored('note', { id: 'n', dirty: 1, updated_at: 1 }, { id: 'n', rev: 1, updated_at: 5 }).action, 'keep');
+  assert.equal(mergeRestored('note', { id: 'n', dirty: 0, updated_at: 9 }, { id: 'n', rev: 1, updated_at: 5 }).row.dirty, 1);
+  assert.equal(mergeRestored('note', undefined, { id: 'n', rev: 1, updated_at: 5 }).row.dirty, 0);
 });

@@ -428,6 +428,21 @@ function sync_cleanup(array &$st)
     $st['last_purge_at'] = now_ms();
 }
 
+/** Kennung des Datenstands. Ändert sie sich, gleichen sich alle Geräte vollständig ab (docs/ARCHITEKTUR.md 18.2). */
+function data_epoch()
+{
+    $v = val("SELECT v FROM {settings} WHERE k = 'epoch'");
+    if ($v !== null) return $v;
+    q("INSERT IGNORE INTO {settings} (k, v) VALUES ('epoch', ?)", [random_token(12)]);
+    return val("SELECT v FROM {settings} WHERE k = 'epoch'");
+}
+
+function renew_epoch()
+{
+    set_setting('epoch', random_token(12));
+    return data_epoch();
+}
+
 function route_sync_pull($u)
 {
     $since = param('since', '0');
@@ -449,6 +464,18 @@ function route_sync_pull($u)
     $reset = $since > 0 && $since < $floor;
     if ($reset) $since = 0;
 
+    // Datenbank zurückgespielt? Entweder hat der Admin die Kennung erneuert, oder das Gerät kennt Änderungsnummern, die es hier
+    // noch gar nicht gibt. Dann bekommt der Stand einmal eine neue Kennung, damit auch die anderen Geräte es merken.
+    $epoch = data_epoch();
+    $known = param('epoch', null); // fehlt bei Clients vor v34
+    if ($known !== null) {
+        $ahead = $since > (int)val('SELECT seq FROM {users} WHERE id = ?', [$uid]);
+        if ($ahead && $known === $epoch) $epoch = renew_epoch();
+        if (($known !== '' && $known !== $epoch) || $ahead) {
+            return ['items' => [], 'cursor' => 0, 'more' => false, 'reset' => false, 'restored' => true, 'epoch' => $epoch, 'owner' => $u['username']];
+        }
+    }
+
     // One consistent snapshot for all three tables, so no seq is skipped by a concurrent push.
     $cands = tx(function () use ($uid, $since, $limit) {
         $cands = [];
@@ -467,7 +494,8 @@ function route_sync_pull($u)
         $items[] = ['kind' => $c['kind'], 'row' => sync_row_out($c['kind'], $c['row'], false)];
         $cursor = (int)$c['row']['seq'];
     }
-    return ['items' => $items, 'cursor' => $cursor, 'more' => count($items) < count($cands), 'reset' => $reset];
+    return ['items' => $items, 'cursor' => $cursor, 'more' => count($items) < count($cands), 'reset' => $reset,
+        'epoch' => $epoch, 'owner' => $u['username']];
 }
 
 /** Page contents (strokes) by id, own pages only. Unknown/foreign ids are omitted. */

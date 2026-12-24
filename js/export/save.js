@@ -38,7 +38,7 @@ function download(blob, name) {
 
 /**
  * Teilen-Menü, falls Dateien teilbar sind (AbortError = abgebrochen, nichts weiter tun), sonst Download.
- * Schlägt das Teilen aus anderen Gründen fehl, wird ebenfalls heruntergeladen.
+ * Schlägt das Teilen aus anderen Gründen fehl, wird ebenfalls heruntergeladen. Rückgabe: false, wenn abgebrochen wurde.
  */
 export async function saveFile(blob, filename) {
   const name = safeFilename(filename);
@@ -46,10 +46,11 @@ export async function saveFile(blob, filename) {
   if (canShareFile(file)) {
     try {
       await navigator.share({ files: [file], title: name });
-      return;
+      return true;
     } catch (e) {
-      if (e && e.name === 'AbortError') return;
+      if (e && e.name === 'AbortError') return false;
     }
   }
   download(blob, name);
+  return true;
 }

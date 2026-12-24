@@ -28,6 +28,22 @@ export function mergePulled(kind, local, row) {
   return { action: 'put', row: { ...row, dirty: 0, lrev, strokes: have ? local.strokes : null, need: same ? 0 : 1 } };
 }
 
+/**
+ * Full comparison after the server database was restored (docs/ARCHITEKTUR.md 18.2): server rows can be older than ours, and
+ * equal revs can mean different contents. Newer local content is pushed again, never dropped.
+ */
+export function mergeRestored(kind, local, row) {
+  if (!local || local.dirty || row.purged) return mergePulled(kind, local, row);
+  const ink = kind !== 'page' || typeof local.strokes === 'string';
+  if (ink && !local.need && (local.updated_at || 0) > (row.updated_at || 0)) return { action: 'put', row: { ...local, rev: row.rev, seq: row.seq, dirty: 1 } };
+  const a = mergePulled(kind, local, row);
+  if (kind === 'page' && a.action === 'put') {
+    const same = ink && !local.need && local.updated_at === row.updated_at && local.strokes.length === row.bytes;
+    a.row.need = same ? 0 : 1;
+  }
+  return a;
+}
+
 /** Server answer to one pushed change. `sentLrev` = local lrev at send time. */
 export function applyPushResult(kind, local, sentLrev, result) {
   if (!local) return { action: 'none' };
@@ -239,12 +255,25 @@ class SyncEngine {
   }
 
   async _pull() {
-    const meta = await this.db.get('meta', 'cursor');
-    let since = meta ? meta.v : 0;
-    let seen = null; // Set of ids during a reset (full re-download)
+    const get = async (k, d) => { const m = await this.db.get('meta', k); return m ? m.v : d; };
+    let since = await get('cursor', 0);
+    let epoch = await get('epoch', '');
+    const owner = await get('owner', '');
+    // Full comparison: null | 'floor' (offline for long) | 'restored' (server database was restored). The cursor is only
+    // stored at its end, so an interrupted comparison starts again instead of losing track of what the server has.
+    let full = null;
+    let seen = null;
     for (let round = 0; round < 10000; round++) {
-      const res = await this.api.get('sync_pull', { since, limit: 200 });
-      if (res.reset && !seen) { seen = new Set(); since = 0; continue; }
+      const res = await this.api.get('sync_pull', { since, limit: 200, epoch });
+      if (res.restored || (res.reset && !full)) {
+        full = res.restored ? 'restored' : 'floor';
+        seen = new Set();
+        since = 0;
+        if (res.epoch) epoch = res.epoch;
+        continue;
+      }
+      if (res.epoch) epoch = res.epoch;
+      const merge = full === 'restored' ? mergeRestored : mergePulled;
       const changed = [];
       await this.db.tx(['folders', 'notes', 'pages', 'thumbs', 'meta'], 'readwrite', async (h) => {
         for (const it of res.items) {
@@ -252,31 +281,51 @@ class SyncEngine {
           if (seen) seen.add(it.kind + ':' + it.row.id);
           const store = h[STORE[it.kind]];
           const local = await store.get(it.row.id);
-          const a = mergePulled(it.kind, local, it.row);
+          const a = merge(it.kind, local, it.row);
           if (a.action === 'put') await store.put(a.row);
           if (a.action === 'delete' && local) await this._deleteLocal(h, it.kind, it.row.id);
           if (a.action !== 'keep') changed.push({ kind: it.kind, id: it.row.id });
         }
-        await h.meta.put({ k: 'cursor', v: res.cursor });
+        if (!full) await this._saveCursor(h, res.cursor, epoch, res.owner);
       });
       since = res.cursor;
       for (const c of changed) this.onChange(c);
-      if (!res.more) break;
+      if (res.more) continue;
+      if (full) {
+        // The local database belongs to a user id; after a rebuilt server that id may be someone else's account.
+        const mine = !owner || !res.owner || owner === res.owner;
+        await this._sweep(seen, full === 'restored' && mine, (h) => this._saveCursor(h, since, epoch, res.owner));
+        if (full === 'restored') this.again = true;   // push what was kept
+      }
+      break;
     }
-    if (seen) await this._sweep(seen);
   }
 
-  /** After a reset: drop clean local rows the server no longer has. */
-  async _sweep(seen) {
-    const removed = [];
-    await this.db.tx(['folders', 'notes', 'pages', 'thumbs'], 'readwrite', async (h) => {
+  async _saveCursor(h, cursor, epoch, owner) {
+    await h.meta.put({ k: 'cursor', v: cursor });
+    if (epoch) await h.meta.put({ k: 'epoch', v: epoch });
+    if (owner) await h.meta.put({ k: 'owner', v: owner });
+  }
+
+  /**
+   * End of a full comparison: clean local rows the server does not have are dropped, or (keep: the server lost them) marked
+   * for upload together with their images. finish(h) runs in the same transaction.
+   */
+  async _sweep(seen, keep, finish) {
+    const changed = [];
+    await this.db.tx(['folders', 'notes', 'pages', 'thumbs', 'assets', 'meta'], 'readwrite', async (h) => {
       for (const kind of KINDS) {
         for (const row of await h[STORE[kind]].all()) {
-          if (!row.dirty && !seen.has(kind + ':' + row.id)) { await this._deleteLocal(h, kind, row.id); removed.push({ kind, id: row.id }); }
+          if (row.dirty || seen.has(kind + ':' + row.id)) continue;
+          if (keep && !row.purged && (kind !== 'page' || typeof row.strokes === 'string')) await h[STORE[kind]].put({ ...row, rev: 0, seq: 0, need: 0, dirty: 1 });
+          else await this._deleteLocal(h, kind, row.id);
+          changed.push({ kind, id: row.id });
         }
       }
+      if (keep) for (const a of await h.assets.all()) if (a.uploaded && a.blob) await h.assets.put({ ...a, uploaded: 0 });
+      await finish(h);
     });
-    for (const c of removed) this.onChange(c);
+    for (const c of changed) this.onChange(c);
   }
 
   async _fetchStrokes() {

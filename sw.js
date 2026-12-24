@@ -68,6 +68,7 @@ const SHELL = [
   'js/ui/share.js',
   'js/ui/shared.js',
   'js/export/pdf.js',
+  'js/export/backup-format.js',
   'js/export/backup.js',
   'js/export/save.js',
   'js/export/cover.js',

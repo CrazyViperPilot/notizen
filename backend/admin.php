@@ -75,7 +75,8 @@ function route_admin_users($admin)
             'sessions_count' => (int)$r['sessions_count'],
         ];
     }
-    return ['users' => $users];
+    $last = val("SELECT v FROM {settings} WHERE k = 'last_backup_at'");
+    return ['users' => $users, 'last_backup_at' => $last === null ? null : (int)$last];
 }
 
 function route_admin_user_create($admin)
@@ -93,6 +94,8 @@ function route_admin_user_create($admin)
         ? 500
         : admin_int($quotaValue, 1, NZ_ADMIN_MAX_QUOTA_MB, 'Das Speicherlimit muss eine ganze Zahl von 1 bis 100000 MB sein.');
 
+    $wantId = field('id') === null ? 0 : admin_id_param();
+
     $password = field('password', null);
     if ($password !== null && $password !== '') {
         $problem = password_problem($password);
@@ -105,13 +108,15 @@ function route_admin_user_create($admin)
     $now = now_ms();
 
     try {
-        $newId = tx(function () use ($admin, $username, $displayName, $role, $hash, $quotaBytes, $now) {
+        $newId = tx(function () use ($admin, $username, $displayName, $role, $hash, $quotaBytes, $now, $wantId) {
             if (one('SELECT id FROM {users} WHERE username = ?', [$username]) !== null) {
                 fail(409, 'username_taken', 'Dieser Benutzername ist schon vergeben.');
             }
-            q("INSERT INTO {users} (username, display_name, password_hash, role, status, must_change_pw, quota_bytes, created_at)
-               VALUES (?, ?, ?, ?, 'active', 1, ?, ?)", [$username, $displayName, $hash, $role, $quotaBytes, $now]);
-            $id = (int)db()->lastInsertId();
+            // Wiederherstellung: alte Nummer behalten, wenn sie frei ist (die Geräte ordnen ihre lokalen Daten danach zu).
+            $free = $wantId > 0 && one('SELECT id FROM {users} WHERE id = ?', [$wantId]) === null ? $wantId : null;
+            q("INSERT INTO {users} (id, username, display_name, password_hash, role, status, must_change_pw, quota_bytes, created_at)
+               VALUES (?, ?, ?, ?, ?, 'active', 1, ?, ?)", [$free, $username, $displayName, $hash, $role, $quotaBytes, $now]);
+            $id = $free !== null ? $free : (int)db()->lastInsertId();
             admin_log($admin['id'], 'create_user', $id, 'username=' . $username . ', role=' . $role);
             return $id;
         });
@@ -344,35 +349,6 @@ function admin_query_user_id()
     return admin_int(param('user', ''), 1, 4294967295, 'Ungültige Benutzer-ID.');
 }
 
-/**
- * Full backup of one user for the admin (docs/ARCHITEKTUR.md, 11.5): folders, notes and pages (with strokes) that are not
- * permanently deleted (trash included), plus asset metadata without data. Protocol entry 'backup'.
- */
-function route_admin_export_user($admin)
-{
-    $userId = admin_query_user_id();
-    $target = one('SELECT * FROM {users} WHERE id = ?', [$userId]);
-    if ($target === null) fail(404, 'not_found', 'Benutzer nicht gefunden.');
-    return tx(function () use ($admin, $target, $userId) {
-        $folders = [];
-        foreach (owner_folders($userId) as $f) $folders[] = sync_row_out('folder', $f, false);
-        $notes = [];
-        foreach (all('SELECT * FROM {notes} WHERE user_id = ? AND purged = 0 ORDER BY seq', [$userId]) as $n) {
-            $notes[] = sync_row_out('note', $n, false);
-        }
-        $pages = [];
-        foreach (all('SELECT * FROM {pages} WHERE user_id = ? AND purged = 0 ORDER BY seq', [$userId]) as $p) {
-            $pages[] = sync_row_out('page', $p, true);
-        }
-        $assets = [];
-        foreach (all('SELECT id, mime, w, h, bytes FROM {assets} WHERE user_id = ? ORDER BY created_at, id', [$userId]) as $a) {
-            $assets[] = ['id' => $a['id'], 'mime' => $a['mime'], 'w' => (int)$a['w'], 'h' => (int)$a['h'], 'bytes' => (int)$a['bytes']];
-        }
-        admin_log($admin['id'], 'backup', $userId, 'username=' . $target['username']);
-        return ['user' => user_public($target), 'folders' => $folders, 'notes' => $notes, 'pages' => $pages, 'assets' => $assets];
-    });
-}
-
 /** Binary image of one asset of a user (like asset_get). No protocol entry per image; 404 if missing. */
 function route_admin_asset($admin)
 {
@@ -384,5 +360,4 @@ function route_admin_asset($admin)
     return ['__raw' => $asset['data'], '__type' => $asset['mime'], '__cache' => 'no-store'];
 }
 
-route('admin_export_user', 'GET', 'route_admin_export_user', 'admin');
 route('admin_asset', 'GET', 'route_admin_asset', 'admin');

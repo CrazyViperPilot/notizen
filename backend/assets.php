@@ -45,6 +45,12 @@ function asset_note_owner($u, $noteId, $assetId)
 /** Uploads an asset (idempotent: an existing id is answered with ok and not counted twice). */
 function route_asset_put($u)
 {
+    return asset_store((int)$u['id']);
+}
+
+/** Prüft das Bild aus dem JSON-Body und legt es in das Konto $uid (auch für die Wiederherstellung, backup.php). */
+function asset_store($uid)
+{
     $id = field('id');
     if (!asset_id_valid($id)) fail(400, 'invalid', 'Ungültige Bild-ID.');
     if (field('mime') !== 'image/jpeg') fail(400, 'invalid', 'Nur JPEG-Bilder sind erlaubt.');
@@ -64,7 +70,6 @@ function route_asset_put($u)
     if ($w < 1 || $h < 1 || $w > NZ_ASSET_MAX_SIDE || $h > NZ_ASSET_MAX_SIDE) fail(400, 'invalid', 'Bildmaße ungültig.');
     if (hash('sha256', $bytes) !== $id) fail(400, 'invalid', 'Die Bild-ID passt nicht zum Inhalt.');
 
-    $uid = (int)$u['id'];
     $len = strlen($bytes);
     $stored = tx(function () use ($uid, $id, $bytes, $len, $w, $h) {
         $owner = one('SELECT used_bytes, quota_bytes FROM {users} WHERE id = ? FOR UPDATE', [$uid]);

@@ -125,3 +125,14 @@ a.btn { text-decoration: none; }
   word-break: break-all; user-select: all; -webkit-user-select: all; }
 .once-actions { margin: 0 0 6px; }
 .nz-dialog .field > .hint { margin-top: 2px; }
+
+/* Datensicherung (js/admin/backup.js) */
+.backup-last { margin: 0 0 8px; }
+.warn-text { color: var(--warn); font-weight: 600; }
+.backup-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.backup-file { display: none; }
+.restore-user { display: flex; gap: 12px; align-items: flex-start; min-height: var(--tap); padding: 8px 0; cursor: pointer; }
+.restore-user input { width: 22px; height: 22px; margin: 1px 0 0; flex: none; }
+.restore-user > span { min-width: 0; overflow-wrap: anywhere; }
+.restore-user .hint { display: block; margin-top: 2px; }
+.restore hr { border: 0; border-top: 1px solid var(--line); margin: 8px 0; }

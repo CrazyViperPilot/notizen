@@ -1,53 +1,10 @@
 // Backup (PRD 6.5): alle eigenen Ordner, Notizen und Seiten als eine Datei; Import legt eine Kopie in einem neuen Ordner an.
-// Format {format:'notizen-backup', version:2, exported_at, folders, notes, pages, assets}. Mit CompressionStream gzip-komprimiert.
-// Striche bleiben als gespeicherter String (JSON-Text wie in pages.strokes), damit der Export exakt ist.
-// Version 2 (ARCHITEKTUR 10.1): Seiten haben `bg` (Asset-id oder null); `assets` enthält die JPEG-Hintergrundbilder als
-// {id, mime, w, h, data: base64}. Version 1 (ohne Bilder) wird weiterhin gelesen.
+// Dateiformat: backup-format.js. Beim Einspielen zählt nur, was sichtbar war (kein Papierkorb).
 
 import { PAPERS } from '../config.js';
 import { api } from '../api.js';
 import { jpegInfo } from './pdf.js';
-
-const FORMAT = 'notizen-backup';
-const VERSION = 2;
-const VERSIONS = [1, 2];
-const BAD = 'Die Datei ist kein gültiges Notizen-Backup.';
-
-function canGzip() {
-  return typeof CompressionStream === 'function' && typeof Response === 'function' && typeof Blob === 'function';
-}
-
-async function gzip(text) {
-  const stream = new Blob([new TextEncoder().encode(text)]).stream().pipeThrough(new CompressionStream('gzip'));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
-}
-
-async function gunzip(bytes) {
-  if (typeof DecompressionStream !== 'function' || typeof Response !== 'function') {
-    throw new Error('Dieses Gerät kann die komprimierte Backup-Datei nicht öffnen.');
-  }
-  try {
-    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
-    return new Uint8Array(await new Response(stream).arrayBuffer());
-  } catch {
-    throw new Error(BAD);
-  }
-}
-
-/** Bytes → Base64 (in Stücken, damit große Bilder die Aufrufkette nicht sprengen). */
-function toBase64(bytes) {
-  let s = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-  return btoa(s);
-}
-
-/** Base64 → Bytes. Wirft bei ungültiger Eingabe. */
-function fromBase64(s) {
-  const bin = atob(s);
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-  return out;
-}
+import { fromBase64, liveOnly, pack, readUserBackup, toBase64, userBackup } from './backup-format.js';
 
 /**
  * Hintergrundbild für den Export: lokal (model.getAsset), sonst vom Server (asset_get, eigenes Asset).
@@ -98,71 +55,16 @@ export async function exportAllWithInfo(model) {
         }
         if (assetResult.get(p.bg)) bg = p.bg;
       }
-      pages.push({
-        id: p.id, note_id: p.note_id, pos: p.pos, paper: p.paper, orient: p.orient, size: p.size || 'a4', meta: typeof p.meta === 'string' ? p.meta : null,
-        strokes: p.strokes, bg, created_at: p.created_at, updated_at: p.updated_at,
-      });
+      pages.push({ ...p, bg });
     }
   }
 
-  const doc = {
-    format: FORMAT,
-    version: VERSION,
-    exported_at: new Date().toISOString(),
-    folders: folders.map((f) => ({
-      id: f.id, parent_id: f.parent_id || null, name: f.name, color: f.color || null, created_at: f.created_at, updated_at: f.updated_at,
-    })),
-    notes: notes.map((n) => ({
-      id: n.id, folder_id: n.folder_id || null, title: n.title, created_at: n.created_at, updated_at: n.updated_at,
-    })),
-    pages,
-    assets,
-  };
-  const json = JSON.stringify(doc);
-  if (canGzip()) {
-    return { blob: new Blob([await gzip(json)], { type: 'application/gzip' }), skipped };
-  }
-  return { blob: new Blob([json], { type: 'application/json' }), skipped };
+  return { blob: await pack([JSON.stringify(userBackup({ folders, notes, pages, assets }))]), skipped };
 }
 
 /** Nur der Blob (siehe exportAllWithInfo für die Anzahl übersprungener Seiten und Bilder). */
 export async function exportAll(model) {
   return (await exportAllWithInfo(model)).blob;
-}
-
-async function readBackup(file) {
-  let bytes;
-  try {
-    bytes = new Uint8Array(await file.arrayBuffer());
-  } catch {
-    throw new Error('Die Datei konnte nicht gelesen werden.');
-  }
-  if (bytes[0] === 0x1f && bytes[1] === 0x8b) bytes = await gunzip(bytes);
-  let doc;
-  try {
-    doc = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
-  } catch {
-    throw new Error(BAD);
-  }
-  if (!doc || typeof doc !== 'object' || doc.format !== FORMAT) throw new Error(BAD);
-  if (!VERSIONS.includes(doc.version)) throw new Error('Diese Backup-Version wird nicht unterstützt.');
-  const folders = Array.isArray(doc.folders) ? doc.folders : null;
-  const notes = Array.isArray(doc.notes) ? doc.notes : null;
-  const pages = Array.isArray(doc.pages) ? doc.pages : null;
-  if (!folders || !notes || !pages) throw new Error(BAD);
-  const assets = doc.assets === undefined || doc.assets === null ? [] : doc.assets;
-  if (!Array.isArray(assets)) throw new Error(BAD);
-  for (const f of folders) if (!f || typeof f.id !== 'string') throw new Error(BAD);
-  for (const n of notes) if (!n || typeof n.id !== 'string') throw new Error(BAD);
-  for (const a of assets) if (!a || typeof a.id !== 'string' || typeof a.data !== 'string') throw new Error(BAD);
-  for (const p of pages) {
-    if (!p || typeof p.id !== 'string' || typeof p.note_id !== 'string' || typeof p.strokes !== 'string') throw new Error(BAD);
-    if (p.bg !== undefined && p.bg !== null && typeof p.bg !== 'string') throw new Error(BAD);
-    let parsed;
-    try { parsed = JSON.parse(p.strokes); } catch { throw new Error(BAD); }
-    if (!Array.isArray(parsed)) throw new Error(BAD);
-  }
-  return { folders, notes, pages, assets };
 }
 
 /**
@@ -189,7 +91,7 @@ const today = () => new Date().toLocaleDateString('de-DE', { day: '2-digit', mon
  * Ordner (ohne den Import-Ordner selbst), Notizen, Seiten und Hintergrundbilder.
  */
 export async function importBackup(model, file) {
-  const { folders, notes, pages, assets } = await readBackup(file);
+  const { folders, notes, pages, assets } = liveOnly(await readUserBackup(file));
   const counts = { folders: 0, notes: 0, pages: 0, assets: 0 };
   const root = await model.createFolder({ name: `Import ${today()}`, parentId: null });
   const assetIds = await importAssets(model, assets);
@@ -237,6 +139,7 @@ export async function importBackup(model, file) {
       folderId,
     });
     counts.notes++;
+    if (n.pinned) await model.setPinned(note.id, true);
     // createNote legt bereits eine leere Seite an: deren Papier setzen, weitere Seiten anhängen.
     let last = (await model.listPages(note.id))[0];
     for (let i = 0; i < list.length; i++) {
